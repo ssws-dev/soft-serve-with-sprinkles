@@ -8,6 +8,11 @@ WEB_DIR := web
 DIST    := pkg/webui/dist
 BINARY  := soft
 
+VERSION := $(shell git describe --tags --always --dirty 2>/dev/null)-sprinkles
+COMMIT  := $(shell git rev-parse --short HEAD 2>/dev/null)
+CDATE   := $(shell git show -s --format=%cI HEAD 2>/dev/null)
+LDFLAGS := -s -w -X main.Version=$(VERSION) -X main.CommitSHA=$(COMMIT) -X main.CommitDate=$(CDATE)
+
 .DEFAULT_GOAL := build
 .PHONY: build web go-build dev test clean help
 
@@ -21,7 +26,7 @@ web: $(WEB_DIR)/node_modules ## Build the embedded web UI into pkg/webui/dist
 	pnpm --dir $(WEB_DIR) build
 
 go-build: ## Compile the soft binary (embeds whatever is in pkg/webui/dist)
-	go build -o $(BINARY) ./cmd/soft
+	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BINARY) ./cmd/soft
 
 dev: ## Print how to run the backend + Vite dev server
 	@echo "Run in two terminals:"
