@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"path"
 	"strconv"
@@ -26,6 +27,9 @@ import (
 // anon-access policy lets an unauthenticated user read.
 func APIController(_ context.Context, r *mux.Router) {
 	s := r.PathPrefix("/api/v1").Subrouter()
+
+	// Who am I (access-token auth) — drives the web UI's sign-in state.
+	s.HandleFunc("/user", apiCurrentUser).Methods(http.MethodGet)
 
 	// Verb routes are registered before the bare repo route; the repo name is
 	// the greedy segment and ref/path/sha travel as query params so they may
@@ -60,6 +64,33 @@ func apiNotFound(w http.ResponseWriter, _ *http.Request) {
 	apiError(w, http.StatusNotFound, "not found")
 }
 
+// authedUser returns the user authenticated by the request's access token
+// (Authorization: token <PAT>), or nil for anonymous/invalid credentials.
+// Browse endpoints treat anonymous and invalid the same — only repos readable
+// at that access level are returned.
+func authedUser(r *http.Request) proto.User {
+	user, _ := authenticate(r)
+	return user
+}
+
+// apiCurrentUser reports who the caller is, for the web UI's sign-in state.
+// It never errors: an invalid token is reported as unauthenticated+invalid.
+func apiCurrentUser(w http.ResponseWriter, r *http.Request) {
+	user, err := authenticate(r)
+	switch {
+	case user != nil:
+		apiJSON(w, http.StatusOK, map[string]any{
+			"authenticated": true,
+			"username":      user.Username(),
+			"admin":         user.IsAdmin(),
+		})
+	case errors.Is(err, ErrInvalidToken) || errors.Is(err, ErrInvalidPassword):
+		apiJSON(w, http.StatusOK, map[string]any{"authenticated": false, "invalid": true})
+	default:
+		apiJSON(w, http.StatusOK, map[string]any{"authenticated": false})
+	}
+}
+
 // repoFromRequest looks up the repo named in the route, enforcing anonymous
 // read access. On failure it writes a 404 (without revealing whether a
 // forbidden/private repo exists) and returns ok=false.
@@ -67,7 +98,7 @@ func repoFromRequest(w http.ResponseWriter, r *http.Request) (proto.Repository, 
 	ctx := r.Context()
 	be := backend.FromContext(ctx)
 	name := utils.SanitizeRepo(mux.Vars(r)["repo"])
-	if be.AccessLevelForUser(ctx, name, nil) < access.ReadOnlyAccess {
+	if be.AccessLevelForUser(ctx, name, authedUser(r)) < access.ReadOnlyAccess {
 		apiError(w, http.StatusNotFound, "repository not found")
 		return nil, false
 	}
@@ -179,12 +210,13 @@ func apiListRepos(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "failed to list repositories")
 		return
 	}
+	user := authedUser(r)
 	out := make([]repoMeta, 0, len(all))
 	for _, rp := range all {
 		if rp.IsHidden() {
 			continue
 		}
-		if be.AccessLevelForUser(ctx, rp.Name(), nil) < access.ReadOnlyAccess {
+		if be.AccessLevelForUser(ctx, rp.Name(), user) < access.ReadOnlyAccess {
 			continue
 		}
 		out = append(out, toRepoMeta(rp))

@@ -1,4 +1,5 @@
 import type { ZodType } from 'zod'
+import { getToken } from './token'
 
 const BASE = '/api/v1'
 
@@ -14,7 +15,10 @@ export class ApiError extends Error {
 
 /** apiGet fetches JSON from the API and validates it against a Zod schema. */
 export async function apiGet<T>(path: string, schema: ZodType<T>): Promise<T> {
-  const res = await fetch(BASE + path, { headers: { Accept: 'application/json' } })
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  const token = getToken()
+  if (token) headers.Authorization = `token ${token}`
+  const res = await fetch(BASE + path, { headers })
   const text = await res.text()
   let data: unknown = null
   if (text) {

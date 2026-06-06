@@ -100,3 +100,11 @@ export const readmeSchema = z.object({
   path: z.string(),
   content: z.string(),
 })
+
+export const userSchema = z.object({
+  authenticated: z.boolean(),
+  username: z.string().optional(),
+  admin: z.boolean().optional(),
+  invalid: z.boolean().optional(),
+})
+export type CurrentUser = z.infer<typeof userSchema>
