@@ -1,8 +1,21 @@
+import { useNavigate } from 'react-router-dom'
 import { useBlob } from '../../lib/queries'
+import { useListNav } from '../../lib/useKeyboardNav'
 import { ErrorState, formatBytes, Spinner } from '../ui'
+import KeyboardHelp from '../KeyboardHelp'
 import Breadcrumbs from './Breadcrumbs'
 import CodeView from '../CodeView'
 import Markdown from '../Markdown'
+
+const HELP: [string, string][] = [
+  ['h / ←', 'back to files'],
+  ['? / esc', 'help / close'],
+]
+
+function parentOf(p: string): string {
+  const i = p.lastIndexOf('/')
+  return i === -1 ? '' : p.slice(0, i)
+}
 
 export default function BlobView({
   repo,
@@ -13,8 +26,18 @@ export default function BlobView({
   refName: string
   path: string
 }) {
+  const navigate = useNavigate()
   const blob = useBlob(repo, refName, path)
   const isMarkdown = /\.(md|markdown)$/i.test(path)
+  const dir = parentOf(path)
+
+  const { help, setHelp } = useListNav({
+    count: 0,
+    onParent: () =>
+      navigate(
+        `/r/${repo}?${new URLSearchParams(dir ? { ref: refName, path: dir } : { ref: refName }).toString()}`,
+      ),
+  })
 
   return (
     <div className="space-y-4">
@@ -38,10 +61,12 @@ export default function BlobView({
               <Markdown>{blob.data.content ?? ''}</Markdown>
             </div>
           ) : (
-            <CodeView content={blob.data.content ?? ''} />
+            <CodeView content={blob.data.content ?? ''} filename={blob.data.name} />
           )}
         </>
       )}
+
+      {help && <KeyboardHelp rows={HELP} onClose={() => setHelp(false)} />}
     </div>
   )
 }

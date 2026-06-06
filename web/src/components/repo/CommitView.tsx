@@ -1,9 +1,32 @@
+import { useNavigate } from 'react-router-dom'
 import { useCommit } from '../../lib/queries'
+import { useListNav } from '../../lib/useKeyboardNav'
 import { cx, ErrorState, relativeTime, Spinner } from '../ui'
+import KeyboardHelp from '../KeyboardHelp'
 import DiffView from '../DiffView'
 
-export default function CommitView({ repo, sha }: { repo: string; sha: string }) {
+const HELP: [string, string][] = [
+  ['h / ←', 'back to commits'],
+  ['? / esc', 'help / close'],
+]
+
+export default function CommitView({
+  repo,
+  refName,
+  sha,
+}: {
+  repo: string
+  refName: string
+  sha: string
+}) {
+  const navigate = useNavigate()
   const c = useCommit(repo, sha)
+
+  const { help, setHelp } = useListNav({
+    count: 0,
+    onParent: () =>
+      navigate(`/r/${repo}?${new URLSearchParams({ ref: refName, tab: 'commits' }).toString()}`),
+  })
 
   return (
     <div className="space-y-4">
@@ -71,6 +94,8 @@ export default function CommitView({ repo, sha }: { repo: string; sha: string })
           {c.data.patch.trim() && <DiffView patch={c.data.patch} />}
         </>
       )}
+
+      {help && <KeyboardHelp rows={HELP} onClose={() => setHelp(false)} />}
     </div>
   )
 }

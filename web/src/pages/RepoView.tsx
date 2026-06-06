@@ -109,7 +109,7 @@ export default function RepoView() {
               >
                 ← all commits
               </Link>
-              <CommitView repo={repo} sha={sha} />
+              <CommitView repo={repo} refName={refName} sha={sha} />
             </div>
           ) : onCommitsTab ? (
             <CommitList repo={repo} refName={refName} />

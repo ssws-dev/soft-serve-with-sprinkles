@@ -1,9 +1,19 @@
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import type { TreeEntry } from '../../lib/schemas'
 import { useReadme, useTree } from '../../lib/queries'
+import { useListNav } from '../../lib/useKeyboardNav'
 import { cx, ErrorState, formatBytes, Spinner } from '../ui'
+import KeyboardHelp from '../KeyboardHelp'
 import Markdown from '../Markdown'
 import Breadcrumbs from './Breadcrumbs'
+
+const HELP: [string, string][] = [
+  ['j / k', 'move down / up'],
+  ['enter / l', 'open'],
+  ['h / ←', 'up a level'],
+  ['g g / G', 'first / last'],
+  ['? / esc', 'help / close'],
+]
 
 function entryIcon(type: TreeEntry['type']): string {
   if (type === 'dir') return '📁'
@@ -11,7 +21,7 @@ function entryIcon(type: TreeEntry['type']): string {
   return '📄'
 }
 
-function parentPath(p: string): string {
+function parentOf(p: string): string {
   const i = p.lastIndexOf('/')
   return i === -1 ? '' : p.slice(0, i)
 }
@@ -25,14 +35,26 @@ export default function FileBrowser({
   refName: string
   path: string
 }) {
+  const navigate = useNavigate()
   const tree = useTree(repo, refName, path)
   const readme = useReadme(repo, refName)
+  const entries = tree.data?.entries ?? []
 
   const entryLink = (e: TreeEntry) => {
     const key = e.type === 'dir' ? 'path' : 'blob'
     return `/r/${repo}?${new URLSearchParams({ ref: refName, [key]: e.path }).toString()}`
   }
-  const upLink = `/r/${repo}?${new URLSearchParams({ ref: refName, path: parentPath(path) }).toString()}`
+  const dirLink = (p: string) =>
+    `/r/${repo}?${new URLSearchParams(p ? { ref: refName, path: p } : { ref: refName }).toString()}`
+
+  const { index, containerRef, help, setHelp } = useListNav({
+    count: entries.length,
+    onActivate: (i) => {
+      const e = entries[i]
+      if (e) navigate(entryLink(e))
+    },
+    onParent: () => navigate(path ? dirLink(parentOf(path)) : '/'),
+  })
 
   return (
     <div className="space-y-6">
@@ -42,20 +64,27 @@ export default function FileBrowser({
       {tree.error && <ErrorState message={(tree.error as Error).message} />}
 
       {tree.data && (
-        <div className="overflow-hidden rounded-xl border border-black/5 bg-white">
+        <div ref={containerRef} className="overflow-hidden rounded-xl border border-black/5 bg-white">
           <table className="w-full text-sm">
             <tbody>
               {path && (
                 <tr className="border-b border-black/5">
                   <td className="px-4 py-2" colSpan={2}>
-                    <Link to={upLink} className="text-neutral-500 hover:text-raspberry">
+                    <Link to={dirLink(parentOf(path))} className="text-neutral-500 hover:text-raspberry">
                       ../
                     </Link>
                   </td>
                 </tr>
               )}
-              {tree.data.entries.map((e) => (
-                <tr key={e.path} className="border-b border-black/5 last:border-0 hover:bg-neutral-50">
+              {entries.map((e, i) => (
+                <tr
+                  key={e.path}
+                  data-idx={i}
+                  className={cx(
+                    'border-b border-black/5 last:border-0',
+                    i === index ? 'bg-raspberry/10' : 'hover:bg-neutral-50',
+                  )}
+                >
                   <td className="px-4 py-2">
                     <Link
                       to={entryLink(e)}
@@ -70,7 +99,7 @@ export default function FileBrowser({
                   </td>
                 </tr>
               ))}
-              {tree.data.entries.length === 0 && (
+              {entries.length === 0 && (
                 <tr>
                   <td className="px-4 py-6 text-center text-neutral-400">empty directory</td>
                 </tr>
@@ -85,6 +114,8 @@ export default function FileBrowser({
           <Markdown>{readme.data.content}</Markdown>
         </div>
       )}
+
+      {help && <KeyboardHelp rows={HELP} onClose={() => setHelp(false)} />}
     </div>
   )
 }

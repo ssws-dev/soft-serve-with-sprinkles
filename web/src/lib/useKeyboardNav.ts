@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 
-interface Options {
+export interface Options {
   count: number
-  onActivate: (index: number) => void
+  onActivate?: (index: number) => void
   onParent?: () => void
   onFavorite?: (index: number) => void
   onFocusSearch?: () => void
@@ -41,7 +41,10 @@ export function useKeyboardNav({
       const target = e.target as HTMLElement | null
       const typing =
         !!target &&
-        (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable)
 
       if (typing) {
         if (e.key === 'Escape') target.blur()
@@ -73,7 +76,7 @@ export function useKeyboardNav({
           if (count > 0) {
             e.preventDefault()
             if (index < 0) setIndex(0)
-            else onActivate(index)
+            else onActivate?.(index)
           }
           break
         case 'G':
@@ -111,4 +114,22 @@ export function useKeyboardNav({
   }, [enabled, count, index, onActivate, onParent, onFavorite, onFocusSearch, onHelp])
 
   return { index, setIndex }
+}
+
+/**
+ * useListNav wraps useKeyboardNav for a scrollable list: it owns a container
+ * ref (selected item is scrolled into view via its data-idx attribute) and a
+ * help-overlay toggle bound to "?".
+ */
+export function useListNav(opts: Options) {
+  const containerRef = useRef<HTMLDivElement>(null)
+  const [help, setHelp] = useState(false)
+  const nav = useKeyboardNav({ ...opts, onHelp: () => setHelp((s) => !s) })
+  useEffect(() => {
+    if (nav.index < 0) return
+    containerRef.current
+      ?.querySelector<HTMLElement>(`[data-idx="${nav.index}"]`)
+      ?.scrollIntoView({ block: 'nearest' })
+  }, [nav.index])
+  return { ...nav, containerRef, help, setHelp }
 }

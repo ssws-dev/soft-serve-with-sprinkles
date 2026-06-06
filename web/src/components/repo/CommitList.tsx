@@ -1,28 +1,53 @@
 import { useState } from 'react'
-import { Link } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useLog } from '../../lib/queries'
-import { Empty, ErrorState, relativeTime, Spinner } from '../ui'
+import { useListNav } from '../../lib/useKeyboardNav'
+import { cx, Empty, ErrorState, relativeTime, Spinner } from '../ui'
+import KeyboardHelp from '../KeyboardHelp'
+
+const HELP: [string, string][] = [
+  ['j / k', 'move down / up'],
+  ['enter / l', 'open commit'],
+  ['h / ←', 'back to files'],
+  ['g g / G', 'first / last'],
+  ['? / esc', 'help / close'],
+]
 
 export default function CommitList({ repo, refName }: { repo: string; refName: string }) {
+  const navigate = useNavigate()
   const [page, setPage] = useState(1)
   const log = useLog(repo, refName, page)
+  const commits = log.data?.commits ?? []
   const totalPages = log.data ? Math.max(1, Math.ceil(log.data.total / log.data.perPage)) : 1
   const commitLink = (sha: string) =>
     `/r/${repo}?${new URLSearchParams({ ref: refName, sha }).toString()}`
+
+  const { index, containerRef, help, setHelp } = useListNav({
+    count: commits.length,
+    onActivate: (i) => {
+      const c = commits[i]
+      if (c) navigate(commitLink(c.sha))
+    },
+    onParent: () => navigate(`/r/${repo}?${new URLSearchParams({ ref: refName }).toString()}`),
+  })
 
   return (
     <div className="space-y-4">
       {log.isLoading && <Spinner />}
       {log.error && <ErrorState message={(log.error as Error).message} />}
-      {log.data && log.data.commits.length === 0 && <Empty>No commits on this ref.</Empty>}
+      {log.data && commits.length === 0 && <Empty>No commits on this ref.</Empty>}
 
-      {log.data && log.data.commits.length > 0 && (
-        <div className="overflow-hidden rounded-xl border border-black/5 bg-white">
-          {log.data.commits.map((c) => (
+      {commits.length > 0 && (
+        <div ref={containerRef} className="overflow-hidden rounded-xl border border-black/5 bg-white">
+          {commits.map((c, i) => (
             <Link
               key={c.sha}
               to={commitLink(c.sha)}
-              className="flex items-center justify-between gap-4 border-b border-black/5 px-4 py-3 last:border-0 hover:bg-neutral-50"
+              data-idx={i}
+              className={cx(
+                'flex items-center justify-between gap-4 border-b border-black/5 px-4 py-3 last:border-0',
+                i === index ? 'bg-raspberry/10' : 'hover:bg-neutral-50',
+              )}
             >
               <div className="min-w-0">
                 <div className="truncate font-medium text-neutral-800">{c.summary}</div>
@@ -61,6 +86,8 @@ export default function CommitList({ repo, refName }: { repo: string; refName: s
           </button>
         </div>
       )}
+
+      {help && <KeyboardHelp rows={HELP} onClose={() => setHelp(false)} />}
     </div>
   )
 }
