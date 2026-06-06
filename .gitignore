@@ -7,3 +7,6 @@ data/
 completions/
 manpages/
 soft_serve_ed25519*
+
+# Local screenshots / scratch artifacts (repo root only)
+/*.png
