@@ -10,8 +10,9 @@ self-hostable Git server you drive over SSH — with two batches of sprinkles on
 The north star: stay a *thin, additive* layer over upstream so we keep getting Charm's updates,
 and never lose the "one binary, `scp` it to a box, done" deployment story.
 
-> Status: **Phase 1 done — the web shell is live.** The React/Vite/Tailwind UI is embedded in the
-> single binary and served at the HTTP port (`:23232`); the SSH/TUI sprinkles are next.
+> Status: **Phase 2 done — the web repo browser is live.** A read-only JSON API over `pkg/backend`
+> powers a React UI that browses repositories, files, commit history and diffs — all in the single
+> binary. SSH/TUI sprinkles are next.
 
 ---
 
@@ -121,7 +122,13 @@ WebUIController(ctx, router)    // NEW: static assets + SPA index fallback (repl
 
 `gorilla/mux` matches in registration order, so repo Git routes always win over the SPA fallback.
 
-### JSON API sketch (read-only first, all over `pkg/backend`)
+### JSON API — implemented in `pkg/web/api.go` (read-only, over `pkg/backend`)
+
+> The shipped endpoints use **query params** for `ref`/`path`/`sha` so they can contain slashes,
+> rather than the path-style sketch below. Live shape: `GET /api/v1/repos`,
+> `/repos/{repo}` (+ `defaultBranch`), `/repos/{repo}/refs`, `/tree?ref=&path=`, `/blob?ref=&path=`,
+> `/log?ref=&page=&per_page=`, `/commit?sha=`, `/readme?ref=`. All anonymous read-only: private and
+> hidden repos are filtered from the list and 404 for unauthenticated callers.
 
 | Method & path                                   | Returns                                            |
 | ----------------------------------------------- | -------------------------------------------------- |
@@ -204,7 +211,7 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
 
 - [x] **Phase 0** — Fork established, remotes wired (`origin` → code-public, `upstream` → Charm), this sketch.
 - [x] **Phase 1** — `web/` (Vite/React 19/TS/Tailwind 4) builds into `pkg/webui/dist`, embedded via `//go:embed` and served by `WebUIController` at `:23232`; git traffic falls through untouched (`webui.IsUIRequest`).
-- [ ] **Phase 2** — Read-only JSON API over `pkg/backend`; wire the repo browser (list → repo → files → commits → diff).
+- [x] **Phase 2** — Read-only JSON API (`pkg/web/api.go`) over `pkg/backend`; React repo browser (list → repo → files/blobs → commits → diffs) with TanStack Query + Zod. Anonymous read only.
 - [ ] **Phase 3** — Web auth via access tokens; private repos in the UI.
 - [ ] **Phase 4** — TUI sprinkles: diff viewer + fuzzy finder, then search/blame.
 - [ ] **Phase 5** *(optional)* — Web write actions (create repo, edit description, settings).

@@ -1,0 +1,125 @@
+import { Link, useParams, useSearchParams } from 'react-router-dom'
+import Layout from '../components/Layout'
+import { useRepo } from '../lib/queries'
+import { CopyButton, cx, ErrorState, Spinner } from '../components/ui'
+import RefSelect from '../components/repo/RefSelect'
+import FileBrowser from '../components/repo/FileBrowser'
+import BlobView from '../components/repo/BlobView'
+import CommitList from '../components/repo/CommitList'
+import CommitView from '../components/repo/CommitView'
+
+export default function RepoView() {
+  const params = useParams()
+  const repo = params['*'] ?? ''
+  const [sp, setSp] = useSearchParams()
+  const repoQuery = useRepo(repo)
+
+  const defaultBranch = repoQuery.data?.defaultBranch ?? 'main'
+  const refName = sp.get('ref') || defaultBranch
+  const path = sp.get('path') ?? ''
+  const blob = sp.get('blob') ?? ''
+  const sha = sp.get('sha') ?? ''
+  const onCommitsTab = sha !== '' || sp.get('tab') === 'commits'
+
+  const navigate = (updates: Record<string, string | null>) => {
+    const next = new URLSearchParams(sp)
+    for (const [k, v] of Object.entries(updates)) {
+      if (v === null || v === '') next.delete(k)
+      else next.set(k, v)
+    }
+    setSp(next)
+  }
+
+  const host = window.location.hostname || 'localhost'
+  const sshUrl = `ssh://${host}:23231/${repo}`
+  const httpUrl = `${window.location.origin}/${repo}`
+
+  const tabClass = (active: boolean) =>
+    cx(
+      'border-b-2 px-4 py-2 text-sm font-medium transition',
+      active
+        ? 'border-raspberry text-neutral-900'
+        : 'border-transparent text-neutral-500 hover:text-neutral-800',
+    )
+
+  return (
+    <Layout>
+      {repoQuery.isLoading && <Spinner />}
+      {repoQuery.error && <ErrorState message={(repoQuery.error as Error).message} />}
+
+      {repoQuery.data && (
+        <div className="space-y-6">
+          <div className="space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="text-xl font-bold tracking-tight text-neutral-900">
+                  {repoQuery.data.projectName || (repo.split('/').pop() ?? repo)}
+                </h1>
+                <p className="font-mono text-xs text-neutral-400">{repo}</p>
+              </div>
+              <RefSelect
+                repo={repo}
+                refName={refName}
+                onChange={(ref) => navigate({ ref, path: null, blob: null, sha: null })}
+              />
+            </div>
+            {repoQuery.data.description && (
+              <p className="text-sm text-neutral-600">{repoQuery.data.description}</p>
+            )}
+            <div className="flex flex-col gap-2 text-xs sm:flex-row sm:items-center sm:gap-4">
+              <div className="flex items-center gap-2">
+                <span className="w-9 shrink-0 text-neutral-400">SSH</span>
+                <code className="truncate rounded bg-neutral-100 px-2 py-1 text-neutral-600">
+                  {sshUrl}
+                </code>
+                <CopyButton value={sshUrl} />
+              </div>
+              <div className="flex items-center gap-2">
+                <span className="w-9 shrink-0 text-neutral-400">HTTP</span>
+                <code className="truncate rounded bg-neutral-100 px-2 py-1 text-neutral-600">
+                  {httpUrl}
+                </code>
+                <CopyButton value={httpUrl} />
+              </div>
+            </div>
+          </div>
+
+          <div className="flex gap-1 border-b border-black/5">
+            <button
+              type="button"
+              onClick={() => navigate({ tab: null, sha: null, blob: null, path: null })}
+              className={tabClass(!onCommitsTab)}
+            >
+              Files
+            </button>
+            <button
+              type="button"
+              onClick={() => navigate({ tab: 'commits', sha: null, blob: null, path: null })}
+              className={tabClass(onCommitsTab)}
+            >
+              Commits
+            </button>
+          </div>
+
+          {sha ? (
+            <div className="space-y-3">
+              <Link
+                to={`/r/${repo}?${new URLSearchParams({ ref: refName, tab: 'commits' }).toString()}`}
+                className="inline-block text-sm text-neutral-500 hover:text-raspberry"
+              >
+                ← all commits
+              </Link>
+              <CommitView repo={repo} sha={sha} />
+            </div>
+          ) : onCommitsTab ? (
+            <CommitList repo={repo} refName={refName} />
+          ) : blob ? (
+            <BlobView repo={repo} refName={refName} path={blob} />
+          ) : (
+            <FileBrowser repo={repo} refName={refName} path={path} />
+          )}
+        </div>
+      )}
+    </Layout>
+  )
+}

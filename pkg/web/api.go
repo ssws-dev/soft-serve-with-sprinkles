@@ -1,0 +1,469 @@
+package web
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"path"
+	"strconv"
+	"strings"
+	"time"
+
+	"charm.land/log/v2"
+	gitb "github.com/charmbracelet/soft-serve/git"
+	"github.com/charmbracelet/soft-serve/pkg/access"
+	"github.com/charmbracelet/soft-serve/pkg/backend"
+	"github.com/charmbracelet/soft-serve/pkg/proto"
+	"github.com/charmbracelet/soft-serve/pkg/utils"
+	"github.com/gorilla/mux"
+)
+
+// APIController registers the read-only JSON API consumed by the web UI.
+//
+// It is mounted before the web UI and git controllers so that /api/v1 paths are
+// never shadowed by the SPA matcher or the greedy git routes. All access is
+// anonymous: an endpoint only returns data for a repository that the server's
+// anon-access policy lets an unauthenticated user read.
+func APIController(_ context.Context, r *mux.Router) {
+	s := r.PathPrefix("/api/v1").Subrouter()
+
+	// Verb routes are registered before the bare repo route; the repo name is
+	// the greedy segment and ref/path/sha travel as query params so they may
+	// safely contain slashes.
+	s.HandleFunc("/repos", apiListRepos).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/readme", apiReadme).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/tree", apiTree).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/blob", apiBlob).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/log", apiLog).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/commit", apiCommit).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/refs", apiRefs).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}", apiGetRepo).Methods(http.MethodGet)
+
+	s.PathPrefix("/").HandlerFunc(apiNotFound)
+}
+
+// --- helpers ---
+
+func apiJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		log.Error("api: failed to encode json", "err", err)
+	}
+}
+
+func apiError(w http.ResponseWriter, status int, msg string) {
+	apiJSON(w, status, map[string]string{"error": msg})
+}
+
+func apiNotFound(w http.ResponseWriter, _ *http.Request) {
+	apiError(w, http.StatusNotFound, "not found")
+}
+
+// repoFromRequest looks up the repo named in the route, enforcing anonymous
+// read access. On failure it writes a 404 (without revealing whether a
+// forbidden/private repo exists) and returns ok=false.
+func repoFromRequest(w http.ResponseWriter, r *http.Request) (proto.Repository, bool) {
+	ctx := r.Context()
+	be := backend.FromContext(ctx)
+	name := utils.SanitizeRepo(mux.Vars(r)["repo"])
+	if be.AccessLevelForUser(ctx, name, nil) < access.ReadOnlyAccess {
+		apiError(w, http.StatusNotFound, "repository not found")
+		return nil, false
+	}
+	rp, err := be.Repository(ctx, name)
+	if err != nil {
+		apiError(w, http.StatusNotFound, "repository not found")
+		return nil, false
+	}
+	return rp, true
+}
+
+func openRepo(w http.ResponseWriter, rp proto.Repository) (*gitb.Repository, bool) {
+	gr, err := rp.Open()
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to open repository")
+		return nil, false
+	}
+	return gr, true
+}
+
+func resolveRefParam(w http.ResponseWriter, gr *gitb.Repository, r *http.Request) (*gitb.Reference, bool) {
+	ref, err := gr.ResolveRef(r.URL.Query().Get("ref"))
+	if err != nil {
+		apiError(w, http.StatusNotFound, "ref not found")
+		return nil, false
+	}
+	return ref, true
+}
+
+// cleanRel normalizes a user-supplied, repo-relative path and neutralizes any
+// attempt to escape the repository root ("" is the root).
+func cleanRel(p string) string {
+	p = path.Clean("/" + strings.TrimSpace(p))
+	return strings.TrimPrefix(p, "/")
+}
+
+func queryInt(r *http.Request, key string, def int) int {
+	if v := r.URL.Query().Get(key); v != "" {
+		if n, err := strconv.Atoi(v); err == nil {
+			return n
+		}
+	}
+	return def
+}
+
+// --- shared response types ---
+
+type signature struct {
+	Name  string    `json:"name"`
+	Email string    `json:"email"`
+	When  time.Time `json:"when"`
+}
+
+type repoMeta struct {
+	Name          string    `json:"name"`
+	ProjectName   string    `json:"projectName"`
+	Description   string    `json:"description"`
+	Private       bool      `json:"private"`
+	Mirror        bool      `json:"mirror"`
+	UpdatedAt     time.Time `json:"updatedAt"`
+	DefaultBranch string    `json:"defaultBranch,omitempty"`
+}
+
+func toRepoMeta(rp proto.Repository) repoMeta {
+	return repoMeta{
+		Name:        rp.Name(),
+		ProjectName: rp.ProjectName(),
+		Description: rp.Description(),
+		Private:     rp.IsPrivate(),
+		Mirror:      rp.IsMirror(),
+		UpdatedAt:   rp.UpdatedAt(),
+	}
+}
+
+type commitMeta struct {
+	SHA       string    `json:"sha"`
+	ShortSHA  string    `json:"shortSha"`
+	Author    signature `json:"author"`
+	Committer signature `json:"committer"`
+	Message   string    `json:"message"`
+	Summary   string    `json:"summary"`
+	When      time.Time `json:"when"`
+}
+
+func toCommitMeta(c *gitb.Commit) commitMeta {
+	sha := c.ID.String()
+	short := sha
+	if len(short) > 7 {
+		short = short[:7]
+	}
+	return commitMeta{
+		SHA:       sha,
+		ShortSHA:  short,
+		Author:    signature{Name: c.Author.Name, Email: c.Author.Email, When: c.Author.When},
+		Committer: signature{Name: c.Committer.Name, Email: c.Committer.Email, When: c.Committer.When},
+		Message:   c.Message,
+		Summary:   c.Summary(),
+		When:      c.Committer.When,
+	}
+}
+
+// --- handlers ---
+
+func apiListRepos(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	be := backend.FromContext(ctx)
+	all, err := be.Repositories(ctx)
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to list repositories")
+		return
+	}
+	out := make([]repoMeta, 0, len(all))
+	for _, rp := range all {
+		if rp.IsHidden() {
+			continue
+		}
+		if be.AccessLevelForUser(ctx, rp.Name(), nil) < access.ReadOnlyAccess {
+			continue
+		}
+		out = append(out, toRepoMeta(rp))
+	}
+	apiJSON(w, http.StatusOK, map[string]any{"repos": out})
+}
+
+func apiGetRepo(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	m := toRepoMeta(rp)
+	if branch, err := proto.RepositoryDefaultBranch(rp); err == nil {
+		m.DefaultBranch = branch
+	}
+	apiJSON(w, http.StatusOK, m)
+}
+
+func apiRefs(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	refs, err := gr.References()
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to read refs")
+		return
+	}
+	type refInfo struct {
+		Name string `json:"name"`
+		Ref  string `json:"ref"`
+		SHA  string `json:"sha"`
+	}
+	branches := []refInfo{}
+	tags := []refInfo{}
+	for _, ref := range refs {
+		info := refInfo{Name: ref.Name().Short(), Ref: ref.Name().String(), SHA: ref.ID}
+		switch {
+		case ref.IsBranch():
+			branches = append(branches, info)
+		case ref.IsTag():
+			tags = append(tags, info)
+		}
+	}
+	apiJSON(w, http.StatusOK, map[string]any{"branches": branches, "tags": tags})
+}
+
+func apiLog(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	ref, ok := resolveRefParam(w, gr, r)
+	if !ok {
+		return
+	}
+	page := queryInt(r, "page", 1)
+	if page < 1 {
+		page = 1
+	}
+	perPage := queryInt(r, "per_page", 30)
+	switch {
+	case perPage < 1:
+		perPage = 1
+	case perPage > 100:
+		perPage = 100
+	}
+	total, _ := gr.CountCommits(ref)
+	commits, err := gr.CommitsByPage(ref, page, perPage)
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to read commits")
+		return
+	}
+	out := make([]commitMeta, len(commits))
+	for i, c := range commits {
+		out[i] = toCommitMeta(c)
+	}
+	apiJSON(w, http.StatusOK, map[string]any{
+		"ref":     ref.Name().Short(),
+		"page":    page,
+		"perPage": perPage,
+		"total":   total,
+		"commits": out,
+	})
+}
+
+func apiCommit(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	sha := strings.TrimSpace(r.URL.Query().Get("sha"))
+	if sha == "" {
+		apiError(w, http.StatusBadRequest, "missing sha")
+		return
+	}
+	c, err := gr.CatFileCommit(sha)
+	if err != nil {
+		apiError(w, http.StatusNotFound, "commit not found")
+		return
+	}
+	diff, err := gr.Diff(c)
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to compute diff")
+		return
+	}
+	type diffFileMeta struct {
+		Name      string `json:"name"`
+		OldName   string `json:"oldName,omitempty"`
+		Additions int    `json:"additions"`
+		Deletions int    `json:"deletions"`
+		Binary    bool   `json:"binary"`
+		Status    string `json:"status"`
+	}
+	files := make([]diffFileMeta, 0, len(diff.Files))
+	adds, dels := 0, 0
+	for _, f := range diff.Files {
+		status := "modified"
+		oldName := ""
+		switch {
+		case f.IsCreated():
+			status = "added"
+		case f.IsDeleted():
+			status = "deleted"
+		case f.IsRenamed():
+			status = "renamed"
+			oldName = f.OldName()
+		}
+		files = append(files, diffFileMeta{
+			Name:      f.Name,
+			OldName:   oldName,
+			Additions: f.NumAdditions(),
+			Deletions: f.NumDeletions(),
+			Binary:    f.IsBinary(),
+			Status:    status,
+		})
+		adds += f.NumAdditions()
+		dels += f.NumDeletions()
+	}
+	apiJSON(w, http.StatusOK, map[string]any{
+		"commit": toCommitMeta(c),
+		"stats":  map[string]int{"files": len(diff.Files), "additions": adds, "deletions": dels},
+		"files":  files,
+		"patch":  diff.Patch(),
+	})
+}
+
+func apiTree(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	ref, ok := resolveRefParam(w, gr, r)
+	if !ok {
+		return
+	}
+	p := cleanRel(r.URL.Query().Get("path"))
+	tree, err := gr.TreePath(ref, p)
+	if err != nil {
+		apiError(w, http.StatusNotFound, "path not found")
+		return
+	}
+	entries, err := tree.Entries()
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to read tree")
+		return
+	}
+	entries.Sort()
+	type entryMeta struct {
+		Name string `json:"name"`
+		Path string `json:"path"`
+		Type string `json:"type"`
+		Size int64  `json:"size"`
+	}
+	out := make([]entryMeta, 0, len(entries))
+	for _, e := range entries {
+		typ := "file"
+		switch {
+		case e.IsTree():
+			typ = "dir"
+		case e.IsSymlink():
+			typ = "symlink"
+		}
+		out = append(out, entryMeta{
+			Name: e.Name(),
+			Path: path.Join(p, e.Name()),
+			Type: typ,
+			Size: e.Size(),
+		})
+	}
+	apiJSON(w, http.StatusOK, map[string]any{"ref": ref.Name().Short(), "path": p, "entries": out})
+}
+
+func apiBlob(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	ref, ok := resolveRefParam(w, gr, r)
+	if !ok {
+		return
+	}
+	p := cleanRel(r.URL.Query().Get("path"))
+	if p == "" {
+		apiError(w, http.StatusBadRequest, "missing path")
+		return
+	}
+	tree, err := gr.Tree(ref)
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to read tree")
+		return
+	}
+	entry, err := tree.TreeEntry(p)
+	if err != nil {
+		apiError(w, http.StatusNotFound, "file not found")
+		return
+	}
+	if entry.IsTree() {
+		apiError(w, http.StatusBadRequest, "path is a directory")
+		return
+	}
+	file := entry.File()
+	bin, _ := file.IsBinary()
+	resp := map[string]any{
+		"ref":    ref.Name().Short(),
+		"path":   p,
+		"name":   entry.Name(),
+		"size":   entry.Size(),
+		"binary": bin,
+	}
+	if !bin {
+		content, err := file.Contents()
+		if err != nil {
+			apiError(w, http.StatusInternalServerError, "failed to read file")
+			return
+		}
+		resp["content"] = string(content)
+	}
+	apiJSON(w, http.StatusOK, resp)
+}
+
+func apiReadme(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	ref, ok := resolveRefParam(w, gr, r)
+	if !ok {
+		return
+	}
+	content, p, err := backend.Readme(rp, ref)
+	if err != nil || p == "" {
+		apiError(w, http.StatusNotFound, "no readme")
+		return
+	}
+	apiJSON(w, http.StatusOK, map[string]any{"path": p, "content": content})
+}

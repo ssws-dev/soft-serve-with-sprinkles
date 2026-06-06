@@ -1,0 +1,73 @@
+import { useQuery } from '@tanstack/react-query'
+import { apiGet, repoUrl } from './api'
+import {
+  blobSchema,
+  commitDetailSchema,
+  logSchema,
+  readmeSchema,
+  refsSchema,
+  repoMetaSchema,
+  reposSchema,
+  treeSchema,
+} from './schemas'
+
+export function useRepos() {
+  return useQuery({ queryKey: ['repos'], queryFn: () => apiGet('/repos', reposSchema) })
+}
+
+export function useRepo(repo: string) {
+  return useQuery({
+    queryKey: ['repo', repo],
+    queryFn: () => apiGet(repoUrl(repo), repoMetaSchema),
+    enabled: repo.length > 0,
+  })
+}
+
+export function useRefs(repo: string) {
+  return useQuery({
+    queryKey: ['refs', repo],
+    queryFn: () => apiGet(repoUrl(repo, '/refs'), refsSchema),
+    enabled: repo.length > 0,
+  })
+}
+
+export function useTree(repo: string, ref: string, path: string, enabled = true) {
+  return useQuery({
+    queryKey: ['tree', repo, ref, path],
+    queryFn: () => apiGet(repoUrl(repo, '/tree', { ref, path }), treeSchema),
+    enabled: enabled && repo.length > 0,
+  })
+}
+
+export function useBlob(repo: string, ref: string, path: string, enabled = true) {
+  return useQuery({
+    queryKey: ['blob', repo, ref, path],
+    queryFn: () => apiGet(repoUrl(repo, '/blob', { ref, path }), blobSchema),
+    enabled: enabled && repo.length > 0 && path.length > 0,
+  })
+}
+
+export function useLog(repo: string, ref: string, page: number, enabled = true) {
+  return useQuery({
+    queryKey: ['log', repo, ref, page],
+    queryFn: () => apiGet(repoUrl(repo, '/log', { ref, page, per_page: 30 }), logSchema),
+    enabled: enabled && repo.length > 0,
+  })
+}
+
+export function useCommit(repo: string, sha: string, enabled = true) {
+  return useQuery({
+    queryKey: ['commit', repo, sha],
+    queryFn: () => apiGet(repoUrl(repo, '/commit', { sha }), commitDetailSchema),
+    enabled: enabled && repo.length > 0 && sha.length > 0,
+  })
+}
+
+export function useReadme(repo: string, ref: string) {
+  return useQuery({
+    queryKey: ['readme', repo, ref],
+    queryFn: () => apiGet(repoUrl(repo, '/readme', { ref }), readmeSchema),
+    enabled: repo.length > 0,
+    retry: false, // a 404 (no README) is a normal, expected outcome
+  })
+}

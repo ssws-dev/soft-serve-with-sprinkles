@@ -1,0 +1,102 @@
+import { z } from 'zod'
+
+export const repoMetaSchema = z.object({
+  name: z.string(),
+  projectName: z.string(),
+  description: z.string(),
+  private: z.boolean(),
+  mirror: z.boolean(),
+  updatedAt: z.string(),
+  defaultBranch: z.string().optional(),
+})
+export type RepoMeta = z.infer<typeof repoMetaSchema>
+
+export const reposSchema = z.object({ repos: z.array(repoMetaSchema) })
+
+export const refInfoSchema = z.object({
+  name: z.string(),
+  ref: z.string(),
+  sha: z.string(),
+})
+export type RefInfo = z.infer<typeof refInfoSchema>
+
+export const refsSchema = z.object({
+  branches: z.array(refInfoSchema),
+  tags: z.array(refInfoSchema),
+})
+
+const signatureSchema = z.object({
+  name: z.string(),
+  email: z.string(),
+  when: z.string(),
+})
+
+export const commitMetaSchema = z.object({
+  sha: z.string(),
+  shortSha: z.string(),
+  author: signatureSchema,
+  committer: signatureSchema,
+  message: z.string(),
+  summary: z.string(),
+  when: z.string(),
+})
+export type CommitMeta = z.infer<typeof commitMetaSchema>
+
+export const logSchema = z.object({
+  ref: z.string(),
+  page: z.number(),
+  perPage: z.number(),
+  total: z.number(),
+  commits: z.array(commitMetaSchema),
+})
+
+export const treeEntrySchema = z.object({
+  name: z.string(),
+  path: z.string(),
+  type: z.enum(['dir', 'file', 'symlink']),
+  size: z.number(),
+})
+export type TreeEntry = z.infer<typeof treeEntrySchema>
+
+export const treeSchema = z.object({
+  ref: z.string(),
+  path: z.string(),
+  entries: z.array(treeEntrySchema),
+})
+
+export const blobSchema = z.object({
+  ref: z.string(),
+  path: z.string(),
+  name: z.string(),
+  size: z.number(),
+  binary: z.boolean(),
+  content: z.string().optional(),
+})
+export type Blob = z.infer<typeof blobSchema>
+
+export const diffFileSchema = z.object({
+  name: z.string(),
+  oldName: z.string().optional(),
+  additions: z.number(),
+  deletions: z.number(),
+  binary: z.boolean(),
+  status: z.string(),
+})
+export type DiffFile = z.infer<typeof diffFileSchema>
+
+export const commitDetailSchema = z.object({
+  commit: commitMetaSchema,
+  stats: z.object({
+    files: z.number(),
+    additions: z.number(),
+    deletions: z.number(),
+  }),
+  files: z.array(diffFileSchema),
+  patch: z.string(),
+})
+export type CommitDetail = z.infer<typeof commitDetailSchema>
+
+export const readmeSchema = z.object({
+  path: z.string(),
+  content: z.string(),
+})

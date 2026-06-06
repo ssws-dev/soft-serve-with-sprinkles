@@ -18,6 +18,10 @@ func NewRouter(ctx context.Context) http.Handler {
 	// Health routes
 	HealthController(ctx, router)
 
+	// JSON API (/api/v1/...). Registered before the web UI and git so API
+	// paths are never shadowed by the SPA matcher or the greedy git routes.
+	APIController(ctx, router)
+
 	// Web UI routes (embedded SPA). Registered before Git so it can claim
 	// browser and asset requests; all git protocol traffic falls through.
 	// See pkg/webui.IsUIRequest.
