@@ -10,9 +10,10 @@ self-hostable Git server you drive over SSH — with two batches of sprinkles on
 The north star: stay a *thin, additive* layer over upstream so we keep getting Charm's updates,
 and never lose the "one binary, `scp` it to a box, done" deployment story.
 
-> Status: **Phase 2 done — the web repo browser is live.** A read-only JSON API over `pkg/backend`
-> powers a React UI that browses repositories, files, commit history and diffs — all in the single
-> binary. SSH/TUI sprinkles are next.
+> Status: **Phase 3 done — sign in with an access token to browse private repos.** The single binary
+> serves a read-only JSON API over `pkg/backend` and a React UI: a repo browser (nested folders,
+> files, commit diffs) with syntax highlighting, vim-style keyboard nav, favorites, and access-token
+> auth. The SSH/TUI sprinkles are next.
 
 ---
 
@@ -212,7 +213,7 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
 - [x] **Phase 0** — Fork established, remotes wired (`origin` → code-public, `upstream` → Charm), this sketch.
 - [x] **Phase 1** — `web/` (Vite/React 19/TS/Tailwind 4) builds into `pkg/webui/dist`, embedded via `//go:embed` and served by `WebUIController` at `:23232`; git traffic falls through untouched (`webui.IsUIRequest`).
 - [x] **Phase 2** — Read-only JSON API (`pkg/web/api.go`) over `pkg/backend`; React repo browser (list → repo → files/blobs → commits → diffs) with TanStack Query + Zod. Anonymous read only.
-- [ ] **Phase 3** — Web auth via access tokens; private repos in the UI.
+- [x] **Phase 3** — Web auth via Soft Serve access tokens (`Authorization: token …` → `UserByAccessToken`); private repos appear when signed in. Also shipped: nested-folder navigation, global search, vim keyboard nav, favorites, and syntax highlighting.
 - [ ] **Phase 4** — TUI sprinkles: diff viewer + fuzzy finder, then search/blame.
 - [ ] **Phase 5** *(optional)* — Web write actions (create repo, edit description, settings).
 
