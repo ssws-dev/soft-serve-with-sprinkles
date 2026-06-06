@@ -10,7 +10,8 @@ self-hostable Git server you drive over SSH — with two batches of sprinkles on
 The north star: stay a *thin, additive* layer over upstream so we keep getting Charm's updates,
 and never lose the "one binary, `scp` it to a box, done" deployment story.
 
-> Status: **Phase 0 — fork established.** This document is the sketch; nothing below is built yet.
+> Status: **Phase 1 done — the web shell is live.** The React/Vite/Tailwind UI is embedded in the
+> single binary and served at the HTTP port (`:23232`); the SSH/TUI sprinkles are next.
 
 ---
 
@@ -172,9 +173,12 @@ Start with the **diff viewer** and **fuzzy finder** — highest value, lowest bl
 **Production (single binary):**
 
 ```bash
+make build                    # pnpm install + build, then go build -> ./soft
+
+# …or by hand:
 pnpm --dir web install
 pnpm --dir web build          # emits pkg/webui/dist/
-go build ./cmd/soft           # one binary, UI baked in
+go build -o soft ./cmd/soft   # one binary, UI baked in
 ```
 
 **Dev (hot reload):**
@@ -189,17 +193,17 @@ pnpm --dir web dev
 
 A `Makefile` will wrap these: `make web` (pnpm build), `make build` (web + go), `make dev`.
 
-**Release gotcha:** `//go:embed all:dist` fails if `dist/` is missing, so we commit a tiny
-placeholder `pkg/webui/dist/index.html` (real builds overwrite it). `.goreleaser.yml` gets a
-pre-build hook that runs `pnpm --dir web build` before compiling, so release artifacts ship the
-real UI.
+**Build always works:** `//go:embed all:dist` needs `dist/` to exist, so `pkg/webui/dist/.gitkeep`
+is committed (built assets are git-ignored). Until the UI is built the handler serves a small
+built-in placeholder, so `go build ./cmd/soft` succeeds on a fresh clone with no Node toolchain.
+For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before compiling.
 
 ---
 
 ## Roadmap
 
 - [x] **Phase 0** — Fork established, remotes wired (`origin` → code-public, `upstream` → Charm), this sketch.
-- [ ] **Phase 1** — Scaffold `web/` (Vite/React/TS/Tailwind) + `pkg/webui` embed + SPA serving; "hello" page served by the single binary at `:23232`.
+- [x] **Phase 1** — `web/` (Vite/React 19/TS/Tailwind 4) builds into `pkg/webui/dist`, embedded via `//go:embed` and served by `WebUIController` at `:23232`; git traffic falls through untouched (`webui.IsUIRequest`).
 - [ ] **Phase 2** — Read-only JSON API over `pkg/backend`; wire the repo browser (list → repo → files → commits → diff).
 - [ ] **Phase 3** — Web auth via access tokens; private repos in the UI.
 - [ ] **Phase 4** — TUI sprinkles: diff viewer + fuzzy finder, then search/blame.

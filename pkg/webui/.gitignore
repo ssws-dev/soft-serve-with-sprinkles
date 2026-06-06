@@ -1,0 +1,5 @@
+# Built frontend assets, produced by `make web` (pnpm --dir web build).
+# Only .gitkeep is tracked, so `//go:embed all:dist` always has a directory to
+# embed even on a fresh checkout where the UI hasn't been built yet.
+/dist/*
+!/dist/.gitkeep

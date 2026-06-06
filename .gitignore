@@ -1,8 +1,8 @@
 cmd/soft/soft
-./soft
+/soft
 .ssh
 .repos
-dist
+/dist
 data/
 completions/
 manpages/

@@ -1,0 +1,160 @@
+// Package webui serves the embedded "sprinkles" web interface (a React/Vite
+// single-page app) from the same binary as the rest of Soft Serve.
+//
+// The frontend lives in ../../web and builds into ./dist, which is embedded
+// below. Until the frontend is built, dist only contains .gitkeep and the
+// handler serves a small placeholder page, so `go build` always works.
+package webui
+
+import (
+	"embed"
+	"io/fs"
+	"net/http"
+	"path"
+	"strings"
+)
+
+//go:embed all:dist
+var distFS embed.FS
+
+// ui is the embedded production build rooted at dist/.
+var ui = func() fs.FS {
+	sub, err := fs.Sub(distFS, "dist")
+	if err != nil {
+		// dist is embedded at compile time, so this can never fail.
+		panic("webui: " + err.Error())
+	}
+	return sub
+}()
+
+// indexHTML is the SPA entry point, empty when no frontend build is embedded.
+var indexHTML = func() []byte {
+	b, _ := fs.ReadFile(ui, "index.html")
+	return b
+}()
+
+// Handler serves the embedded SPA: real files (JS/CSS/images) are served from
+// the build, and any other navigable path falls back to index.html so client-
+// side routing and deep links work. When no build is embedded it serves a
+// placeholder explaining how to build the UI.
+func Handler() http.Handler {
+	fileServer := http.FileServer(http.FS(ui))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		p := cleanPath(r.URL.Path)
+
+		// Serve a concrete asset straight from the embedded build.
+		if p != "" && isFile(p) {
+			if strings.HasPrefix(p, "assets/") {
+				// Vite fingerprints asset filenames, so they're immutable.
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+			fileServer.ServeHTTP(w, r)
+			return
+		}
+
+		if len(indexHTML) == 0 {
+			servePlaceholder(w)
+			return
+		}
+
+		// SPA fallback: hand the route to the client-side router.
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		_, _ = w.Write(indexHTML)
+	})
+}
+
+// IsUIRequest reports whether the web UI should handle this request. It is used
+// as a gorilla/mux MatcherFunc registered before the Git controller: it claims
+// the home page, embedded assets, and browser navigations, while letting every
+// git protocol request fall through to the Git handlers untouched.
+func IsUIRequest(r *http.Request) bool {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		return false
+	}
+	if looksLikeGit(r) {
+		return false
+	}
+	p := cleanPath(r.URL.Path)
+	if p == "" || isFile(p) {
+		// The home page and real assets are always ours.
+		return true
+	}
+	// Otherwise only claim browser navigations, so non-browser clients hitting
+	// an unknown path still get a clean 404 from the git/go-get fallthrough.
+	return acceptsHTML(r)
+}
+
+// looksLikeGit reports whether a request carries git smart/dumb HTTP, LFS, or
+// go-get markers. These are stable parts of the git HTTP protocol.
+func looksLikeGit(r *http.Request) bool {
+	q := r.URL.Query()
+	if q.Get("go-get") != "" || q.Get("service") != "" {
+		return true
+	}
+	p := r.URL.Path
+	switch {
+	case strings.HasSuffix(p, "/info/refs"),
+		strings.HasSuffix(p, "/git-upload-pack"),
+		strings.HasSuffix(p, "/git-receive-pack"),
+		strings.HasSuffix(p, "/git-upload-archive"),
+		strings.HasSuffix(p, "/HEAD"),
+		strings.Contains(p, "/objects/"),
+		strings.Contains(p, "/info/lfs"):
+		return true
+	}
+	return false
+}
+
+func acceptsHTML(r *http.Request) bool {
+	return strings.Contains(r.Header.Get("Accept"), "text/html")
+}
+
+// isFile reports whether p names a regular file in the embedded build.
+func isFile(p string) bool {
+	f, err := ui.Open(p)
+	if err != nil {
+		return false
+	}
+	defer f.Close() //nolint: errcheck
+	st, err := f.Stat()
+	return err == nil && !st.IsDir()
+}
+
+// cleanPath normalizes a URL path to an FS path ("" for root), guarding against
+// path traversal.
+func cleanPath(p string) string {
+	return strings.TrimPrefix(path.Clean("/"+p), "/")
+}
+
+const placeholderHTML = `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Soft Serve with Sprinkles</title>
+<style>
+  body { margin:0; min-height:100vh; display:grid; place-items:center;
+    font-family: ui-sans-serif, system-ui, sans-serif; background:#fff8ee; color:#3f3f46; }
+  .card { text-align:center; padding:2rem; }
+  code { background:#1f2937; color:#f3f4f6; padding:.2rem .5rem; border-radius:.4rem; font-size:.9rem; }
+  h1 { font-size:1.5rem; margin:.5rem 0; }
+  p { color:#71717a; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <div style="font-size:3rem">🍦</div>
+    <h1>Soft Serve <span style="color:#e0457b">with Sprinkles</span></h1>
+    <p>The web UI hasn't been built yet.</p>
+    <p>Run <code>make web</code> (or <code>pnpm --dir web build</code>) and rebuild the binary.</p>
+  </div>
+</body>
+</html>
+`
+
+func servePlaceholder(w http.ResponseWriter) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-cache")
+	_, _ = w.Write([]byte(placeholderHTML))
+}

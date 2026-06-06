@@ -18,6 +18,11 @@ func NewRouter(ctx context.Context) http.Handler {
 	// Health routes
 	HealthController(ctx, router)
 
+	// Web UI routes (embedded SPA). Registered before Git so it can claim
+	// browser and asset requests; all git protocol traffic falls through.
+	// See pkg/webui.IsUIRequest.
+	WebUIController(ctx, router)
+
 	// Git routes
 	GitController(ctx, router)
 
