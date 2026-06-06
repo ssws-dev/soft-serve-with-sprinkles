@@ -1,0 +1,217 @@
+# 🍦 Soft Serve with Sprinkles
+
+A friendly fork of [Charm's **Soft Serve**](https://github.com/charmbracelet/soft-serve) — the
+self-hostable Git server you drive over SSH — with two batches of sprinkles on top:
+
+1. **A richer SSH/TUI experience** — diffs, search, blame, and quality-of-life keybinds.
+2. **A simple web interface** — React + Vite + TailwindCSS, embedded into the **same single
+   binary** and served alongside the existing Git-over-HTTP endpoints.
+
+The north star: stay a *thin, additive* layer over upstream so we keep getting Charm's updates,
+and never lose the "one binary, `scp` it to a box, done" deployment story.
+
+> Status: **Phase 0 — fork established.** This document is the sketch; nothing below is built yet.
+
+---
+
+## Relationship to upstream
+
+This repo is a fork that tracks Charm's `main` and adds features on top. Git remotes are wired so
+upstream stays pullable:
+
+| Remote     | URL                                                                 | Purpose                              |
+| ---------- | ------------------------------------------------------------------- | ------------------------------------ |
+| `origin`   | `ssh://code-public:23231/natorinator/soft-serve-with-sprinkles`     | **My fork** — push here              |
+| `upstream` | `https://github.com/charmbracelet/soft-serve.git`                   | Track Charm releases / pull updates  |
+
+Sync strategy: periodically `git fetch upstream && git merge upstream/main` (or rebase the sprinkle
+commits). Keeping changes additive and isolated in new packages (below) makes these merges painless.
+
+---
+
+## Design principles
+
+- **Single binary, always.** The web UI is compiled in via `go:embed` (already used in
+  `pkg/db/migrate`). `go build ./cmd/soft` must keep producing one self-contained executable.
+- **Additive, not invasive.** Prefer *new* packages/files over editing upstream ones. The only
+  upstream touch-point we *need* is registering new routes/controllers in `pkg/web`'s `NewRouter`.
+- **Keep the module path.** Stay `github.com/charmbracelet/soft-serve` so internal imports and
+  upstream merges don't churn. New code lives under the same module (e.g. `.../pkg/webui`).
+- **Reuse the backend.** The web API is *not* a new data layer — it's another front-end over the
+  existing `pkg/backend` + `pkg/git`, the same code the TUI and Git-HTTP server already use.
+- **Respect existing auth.** Web access control reuses `pkg/access` and `pkg/web/auth.go`
+  (access tokens / public-vs-private repo rules) — no parallel permission system.
+
+---
+
+## How Soft Serve is laid out (and where sprinkles go)
+
+Soft Serve is one backend with several front-ends. We're adding a fourth.
+
+```
+                         ┌─────────────────────────────────────────┐
+                         │              pkg/backend                 │
+                         │   repos · users · access · settings      │
+                         │   (over pkg/git, pkg/store/db)           │
+                         └───────────────┬─────────────────────────┘
+            ┌────────────────┬───────────┼───────────────┬────────────────────┐
+            │                │           │                │                    │
+      ┌─────▼─────┐   ┌──────▼─────┐  ┌──▼───────┐  ┌─────▼───────┐    ┌───────▼────────┐
+      │  pkg/ssh  │   │ pkg/daemon │  │ pkg/web  │  │  pkg/web    │    │  ✨ pkg/webui  │
+      │  TUI+git  │   │  git://    │  │ git/HTTP │  │  (NEW api)  │    │  (NEW SPA)     │
+      │ pkg/ui    │   │  :9418     │  │ LFS      │  │  /api/v1/*  │    │  React assets  │
+      │  :23231   │   │            │  │ :23232   │  │  :23232     │    │  :23232        │
+      └───────────┘   └────────────┘  └──────────┘  └─────────────┘    └────────────────┘
+         sprinkle #1                       the existing HTTP server gains two new controllers
+       (TUI features)                                     sprinkle #2 (web)
+```
+
+Current default listeners (`pkg/config`): SSH `:23231`, Git daemon `:9418`, HTTP `:23232`,
+stats `localhost:23233`. The web UI + API ride on the **existing HTTP server (`:23232`)** — no new
+port, no new daemon.
+
+---
+
+## Sprinkle #2 — the web interface
+
+### Stack
+
+React + Vite + TypeScript + TailwindCSS (+ a small data layer — TanStack Query — and a router).
+Vite gives us fast dev + a tiny static `dist/` that embeds cleanly. Yes to the plan in the brief.
+
+### Layout
+
+```
+web/                       # the Vite app (NOT a Go package; node_modules lives here)
+  package.json
+  vite.config.ts           # build.outDir -> ../pkg/webui/dist ; dev proxy /api -> :23232
+  tailwind.config.ts
+  src/
+
+pkg/webui/                 # NEW Go package
+  embed.go                 # //go:embed all:dist   -> var Dist embed.FS
+  handler.go               # serves embedded assets; SPA fallback to index.html
+  dist/                    # build output (committed placeholder so `go build` always works)
+
+pkg/web/api.go (or pkg/api/)  # NEW JSON API controller, mounted in NewRouter
+```
+
+**Why `dist` lives under `pkg/webui/`:** `go:embed` can't reach paths outside its own package
+directory (no `..`), so Vite must emit the bundle *into* the Go package that embeds it.
+
+### Wiring into the existing router
+
+`pkg/web/server.go`'s `NewRouter` currently does:
+
+```go
+HealthController(ctx, router)   // /livez /readyz
+GitController(ctx, router)      // /{repo}/info/refs, git-upload-pack, LFS, go-get, ...
+router.PathPrefix("/").HandlerFunc(renderNotFound)
+```
+
+We add two controllers, ordered so Git keeps priority and the SPA is the *last* resort:
+
+```go
+HealthController(ctx, router)
+GitController(ctx, router)
+APIController(ctx, router)      // NEW: /api/v1/...
+WebUIController(ctx, router)    // NEW: static assets + SPA index fallback (replaces the 404 catch-all)
+```
+
+`gorilla/mux` matches in registration order, so repo Git routes always win over the SPA fallback.
+
+### JSON API sketch (read-only first, all over `pkg/backend`)
+
+| Method & path                                   | Returns                                            |
+| ----------------------------------------------- | -------------------------------------------------- |
+| `GET /api/v1/repos`                             | repos visible to the caller (public + authorized)  |
+| `GET /api/v1/repos/{repo}`                      | description, default branch, counts, latest commit |
+| `GET /api/v1/repos/{repo}/readme`              | rendered/raw README                                |
+| `GET /api/v1/repos/{repo}/tree/{ref}/{path}`   | directory listing at a ref                         |
+| `GET /api/v1/repos/{repo}/blob/{ref}/{path}`   | file contents (+ size/mode/binary flag)            |
+| `GET /api/v1/repos/{repo}/commits/{ref}`       | paginated commit log                               |
+| `GET /api/v1/repos/{repo}/commit/{sha}`        | commit metadata + diff                             |
+| `GET /api/v1/repos/{repo}/branches` · `/tags`  | refs                                               |
+
+**Auth:** anonymous reads for public repos (honoring the instance's anon-access setting); a Bearer
+**access token** (Soft Serve's existing personal tokens, see `pkg/web/auth.go`) unlocks private
+repos and, later, write actions. No new auth system.
+
+### Web UI surface (v1)
+
+- Repo list (search/filter, last-updated, visibility badge).
+- Repo view: README, file browser with syntax highlighting, commit log, branches/tags, clone-URL
+  copy (SSH / HTTP).
+- Commit view with a real diff.
+- Later: blame, content search, and (optional) write actions.
+
+---
+
+## Sprinkle #1 — SSH/TUI enhancements
+
+Built on the existing `pkg/ui` (Bubble Tea v2): `pages/selection` + `pages/repo`, with
+`components/{code,viewport,tabs,selector,statusbar,footer,header}`.
+
+| Idea                       | Sketch                                                                   | Size |
+| -------------------------- | ------------------------------------------------------------------------ | ---- |
+| **Diff viewer**            | Show real diffs in the log tab (chroma-highlighted, side-by-side/inline) | M    |
+| **Fuzzy file finder**      | `Ctrl-P` to jump to any file in the repo                                  | S    |
+| **In-repo content search** | `/`-style grep across tracked files, jump to hits                        | M    |
+| **Blame view**             | Per-line author/commit in the code viewer                                | M    |
+| **Clone-URL quick-copy**   | Keybind to yank SSH/HTTP clone URLs to the clipboard (OSC52)             | S    |
+| **Repo stats panel**       | Language breakdown + commit-activity sparkline                            | M    |
+| **Activity feed**          | Recent pushes across repos on the selection page                         | M    |
+| **Starred / pinned repos** | Pin favorites to the top of the selection list                           | S    |
+
+Start with the **diff viewer** and **fuzzy finder** — highest value, lowest blast radius.
+
+---
+
+## Build & dev workflow
+
+**Production (single binary):**
+
+```bash
+pnpm --dir web install
+pnpm --dir web build          # emits pkg/webui/dist/
+go build ./cmd/soft           # one binary, UI baked in
+```
+
+**Dev (hot reload):**
+
+```bash
+# terminal 1 — Go backend (SSH :23231, HTTP :23232, ...)
+go run ./cmd/soft serve
+
+# terminal 2 — Vite dev server on :5173, proxies /api -> http://localhost:23232
+pnpm --dir web dev
+```
+
+A `Makefile` will wrap these: `make web` (pnpm build), `make build` (web + go), `make dev`.
+
+**Release gotcha:** `//go:embed all:dist` fails if `dist/` is missing, so we commit a tiny
+placeholder `pkg/webui/dist/index.html` (real builds overwrite it). `.goreleaser.yml` gets a
+pre-build hook that runs `pnpm --dir web build` before compiling, so release artifacts ship the
+real UI.
+
+---
+
+## Roadmap
+
+- [x] **Phase 0** — Fork established, remotes wired (`origin` → code-public, `upstream` → Charm), this sketch.
+- [ ] **Phase 1** — Scaffold `web/` (Vite/React/TS/Tailwind) + `pkg/webui` embed + SPA serving; "hello" page served by the single binary at `:23232`.
+- [ ] **Phase 2** — Read-only JSON API over `pkg/backend`; wire the repo browser (list → repo → files → commits → diff).
+- [ ] **Phase 3** — Web auth via access tokens; private repos in the UI.
+- [ ] **Phase 4** — TUI sprinkles: diff viewer + fuzzy finder, then search/blame.
+- [ ] **Phase 5** *(optional)* — Web write actions (create repo, edit description, settings).
+
+---
+
+## Open questions
+
+- **Web auth model:** Soft Serve's built-in access tokens for v1 — but this could later sit behind
+  the homelab Zitadel SSO (OIDC via the shared `oauth2-proxy`) for a nicer login than pasting tokens.
+- **Enabled by default?** Serve the UI on the existing `:23232` always, or behind a
+  `web.ui.enabled` config flag (and maybe a dedicated listen addr)?
+- **Divergence budget:** how far to drift from upstream before merges hurt — keep ruthlessly to new
+  packages + the single `NewRouter` edit.
