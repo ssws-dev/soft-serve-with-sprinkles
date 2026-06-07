@@ -13,7 +13,8 @@ and never lose the "one binary, `scp` it to a box, done" deployment story.
 > Status: **Phase 3 done — sign in with an access token to browse private repos.** The single binary
 > serves a read-only JSON API over `pkg/backend` and a React UI: a repo browser (nested folders,
 > files, commit diffs) with syntax highlighting, vim-style keyboard nav, favorites, and access-token
-> auth. The SSH/TUI now also has a fuzzy file finder (`ctrl+p`) and live in-repo content search (`/`).
+> auth. The SSH/TUI now also has a fuzzy file finder (`ctrl+p`), live in-repo content search (`/`), and a
+> repo **Stats** tab (language breakdown + commit-activity sparkline).
 
 ---
 
@@ -164,11 +165,11 @@ Built on the existing `pkg/ui` (Bubble Tea v2): `pages/selection` + `pages/repo`
 | Idea                       | Sketch                                                                   | Size |
 | -------------------------- | ------------------------------------------------------------------------ | ---- |
 | **Diff viewer**            | Show real diffs in the log tab (chroma-highlighted, side-by-side/inline) | M    |
-| **Fuzzy file finder**      | `Ctrl-P` to jump to any file in the repo                                  | S    |
-| **In-repo content search** | `/`-style grep across tracked files, jump to hits                        | M    |
+| ✅ **Fuzzy file finder**   | `Ctrl-P` to jump to any file in the repo                                  | S    |
+| ✅ **In-repo content search** | `/`-style grep across tracked files, jump to hits                     | M    |
 | **Blame view**             | Per-line author/commit in the code viewer                                | M    |
 | **Clone-URL quick-copy**   | Keybind to yank SSH/HTTP clone URLs to the clipboard (OSC52)             | S    |
-| **Repo stats panel**       | Language breakdown + commit-activity sparkline                            | M    |
+| ✅ **Repo stats panel**    | Language breakdown + commit-activity sparkline                            | M    |
 | **Activity feed**          | Recent pushes across repos on the selection page                         | M    |
 | **Starred / pinned repos** | Pin favorites to the top of the selection list                           | S    |
 
@@ -214,7 +215,7 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
 - [x] **Phase 1** — `web/` (Vite/React 19/TS/Tailwind 4) builds into `pkg/webui/dist`, embedded via `//go:embed` and served by `WebUIController` at `:23232`; git traffic falls through untouched (`webui.IsUIRequest`).
 - [x] **Phase 2** — Read-only JSON API (`pkg/web/api.go`) over `pkg/backend`; React repo browser (list → repo → files/blobs → commits → diffs) with TanStack Query + Zod. Anonymous read only.
 - [x] **Phase 3** — Web auth via Soft Serve access tokens (`Authorization: token …` → `UserByAccessToken`); private repos appear when signed in. Also shipped: nested-folder navigation, global search, vim keyboard nav, favorites, and syntax highlighting.
-- [x] **Phase 4** — TUI navigation sprinkles: a **fuzzy file finder** (`ctrl+p`, `git ls-tree -r` + `sahilm/fuzzy`) and **in-repo content search** (`/`, live `git grep -I -i -F`) — both modal pickers over the repo that open the hit in the file viewer; content search scrolls to the matching line. (Diff viewer, file/diff syntax highlighting, and blame already exist upstream.)
+- [x] **Phase 4** — TUI sprinkles: a **fuzzy file finder** (`ctrl+p`, `git ls-tree -r` + `sahilm/fuzzy`) and **in-repo content search** (`/`, live `git grep -I -i -F`) — both modal pickers over the repo that open the hit in the file viewer; content search scrolls to the matching line. Plus a **Stats tab**: language breakdown (`git ls-tree -r -l` + chroma lexers) and a 12-week commit-activity sparkline with author/commit counts (`git/stats.go`). (Diff viewer, file/diff syntax highlighting, and blame already exist upstream.)
 - [ ] **Phase 5** *(optional)* — Web write actions (create repo, edit description, settings).
 
 ---
