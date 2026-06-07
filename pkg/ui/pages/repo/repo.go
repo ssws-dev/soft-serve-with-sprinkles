@@ -261,6 +261,8 @@ func (r *Repo) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 		cmds = append(cmds, r.updateTabComponent(&Files{}, msg))
 	case OpenFileAtMsg:
 		cmds = append(cmds, r.updateTabComponent(&Files{}, msg))
+	case StatsMsg:
+		cmds = append(cmds, r.updateTabComponent(&Stats{}, msg))
 	case finderFilesMsg:
 		r.finderFiles = msg
 		r.finder.setFiles(msg)
@@ -326,7 +328,7 @@ func (r *Repo) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 	case RepoMsg, RefMsg, tabs.ActiveTabMsg, tea.KeyPressMsg,
 		tea.MouseClickMsg, tea.MouseWheelMsg, FileItemsMsg, FileContentMsg,
 		FileBlameMsg, selector.ActiveMsg, LogItemsMsg, GoBackMsg, LogDiffMsg,
-		EmptyRepoMsg, StashListMsg, StashPatchMsg:
+		EmptyRepoMsg, StashListMsg, StashPatchMsg, StatsMsg:
 		r.setStatusBarInfo()
 	}
 
