@@ -267,13 +267,24 @@ func topLangs(langs []langStat, max int) []langStat {
 		tail += l.bytes
 	}
 	if tail > 0 {
+		merged := false
 		for i := range shown {
 			if shown[i].name == "Other" {
 				shown[i].bytes += tail
-				return shown
+				merged = true
+				break
 			}
 		}
-		shown = append(shown, langStat{name: "Other", bytes: tail})
+		if !merged {
+			shown = append(shown, langStat{name: "Other", bytes: tail})
+		}
+		// Absorbing the tail can change ranking, so re-sort by size.
+		sort.Slice(shown, func(i, j int) bool {
+			if shown[i].bytes != shown[j].bytes {
+				return shown[i].bytes > shown[j].bytes
+			}
+			return shown[i].name < shown[j].name
+		})
 	}
 	return shown
 }
