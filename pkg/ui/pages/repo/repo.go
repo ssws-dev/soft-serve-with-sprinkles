@@ -58,6 +58,9 @@ type Repo struct {
 	state        state
 	spinner      spinner.Model
 	panesReady   []bool
+	finder       fileFinder
+	finderOpen   bool
+	finderFiles  []string
 }
 
 // New returns a new Repo.
@@ -81,6 +84,7 @@ func New(c common.Common, comps ...common.TabComponent) *Repo {
 		spinner:    s,
 		panesReady: make([]bool, len(comps)),
 	}
+	r.finder = newFileFinder(c)
 	return r
 }
 
@@ -102,6 +106,7 @@ func (r *Repo) SetSize(width, height int) {
 	for _, p := range r.panes {
 		p.SetSize(width, height-hm)
 	}
+	r.finder.setSize(width, height-hm)
 }
 
 // Path returns the current component path.
@@ -117,11 +122,15 @@ func (r *Repo) commonHelp() []key.Binding {
 	tab.SetHelp("tab", "switch tab")
 	b = append(b, back)
 	b = append(b, tab)
+	b = append(b, findFile)
 	return b
 }
 
 // ShortHelp implements help.KeyMap.
 func (r *Repo) ShortHelp() []key.Binding {
+	if r.finderOpen {
+		return finderShortHelp()
+	}
 	b := r.commonHelp()
 	b = append(b, r.panes[r.activeTab].(help.KeyMap).ShortHelp()...)
 	return b
@@ -129,6 +138,9 @@ func (r *Repo) ShortHelp() []key.Binding {
 
 // FullHelp implements help.KeyMap.
 func (r *Repo) FullHelp() [][]key.Binding {
+	if r.finderOpen {
+		return [][]key.Binding{finderShortHelp()}
+	}
 	b := make([][]key.Binding, 0)
 	b = append(b, r.commonHelp())
 	b = append(b, r.panes[r.activeTab].(help.KeyMap).FullHelp()...)
@@ -149,6 +161,16 @@ func (r *Repo) Init() tea.Cmd {
 // Update implements tea.Model.
 func (r *Repo) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 	cmds := make([]tea.Cmd, 0)
+	// The fuzzy file finder is modal: while open it owns the keyboard, so
+	// intercept key presses before tab-switching / back handling.
+	if kp, ok := msg.(tea.KeyPressMsg); ok {
+		if r.finderOpen {
+			return r.updateFinder(kp)
+		}
+		if key.Matches(kp, findFile) && r.state == readyState {
+			return r.openFinder()
+		}
+	}
 	switch msg := msg.(type) {
 	case RepoMsg:
 		// Set the state to loading when we get a new repository.
@@ -160,6 +182,7 @@ func (r *Repo) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 		)
 	case RefMsg:
 		r.ref = msg
+		r.finderFiles = nil
 		cmds = append(cmds, r.updateModels(msg))
 		r.state = readyState
 	case tabs.SelectTabMsg:
@@ -216,6 +239,11 @@ func (r *Repo) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 		cmds = append(cmds, r.updateTabComponent(&Readme{}, msg))
 	case FileItemsMsg, FileContentMsg:
 		cmds = append(cmds, r.updateTabComponent(&Files{}, msg))
+	case OpenFileMsg:
+		cmds = append(cmds, r.updateTabComponent(&Files{}, msg))
+	case finderFilesMsg:
+		r.finderFiles = msg
+		r.finder.setFiles(msg)
 	case LogItemsMsg, LogDiffMsg, LogCountMsg:
 		cmds = append(cmds, r.updateTabComponent(&Log{}, msg))
 	case RefItemsMsg:
@@ -303,7 +331,11 @@ func (r *Repo) View() string {
 	case loadingState:
 		main = fmt.Sprintf("%s loading…", r.spinner.View())
 	case readyState:
-		main = r.panes[r.activeTab].View()
+		if r.finderOpen {
+			main = r.finder.view()
+		} else {
+			main = r.panes[r.activeTab].View()
+		}
 		statusbar = r.statusbar.View()
 	}
 	main = r.common.Zone.Mark(

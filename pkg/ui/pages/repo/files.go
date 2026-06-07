@@ -244,6 +244,8 @@ func (f *Files) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 		f.code.UseGlamour = common.IsFileMarkdown(f.currentContent.content, f.currentContent.ext)
 		cmds = append(cmds, f.code.SetContent(msg.content, msg.ext))
 		f.code.GotoTop()
+	case OpenFileMsg:
+		cmds = append(cmds, f.openPathCmd(string(msg)))
 	case FileBlameMsg:
 		f.currentBlame = msg
 		f.activeView = filesViewContent
@@ -545,5 +547,35 @@ func (f *Files) deselectItemCmd() tea.Cmd {
 func (f *Files) setItems(items []selector.IdentifiableItem) tea.Cmd {
 	return func() tea.Msg {
 		return FileItemsMsg(items)
+	}
+}
+
+// openPathCmd opens a file by its full repo-relative path (used by the fuzzy
+// file finder), landing the Files tab on that file's contents.
+func (f *Files) openPathCmd(p string) tea.Cmd {
+	return func() tea.Msg {
+		if f.repo == nil || f.ref == nil {
+			return nil
+		}
+		r, err := f.repo.Open()
+		if err != nil {
+			return common.ErrorMsg(err)
+		}
+		tree, err := r.Tree(f.ref)
+		if err != nil {
+			return common.ErrorMsg(err)
+		}
+		entry, err := tree.TreeEntry(p)
+		if err != nil {
+			return common.ErrorMsg(err)
+		}
+		item := FileItem{entry: entry}
+		f.currentItem = &item
+		f.path = p
+		if entry.IsTree() {
+			f.cursor = 0
+			return f.updateFilesCmd()
+		}
+		return f.selectFileCmd()
 	}
 }
