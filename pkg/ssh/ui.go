@@ -163,7 +163,7 @@ func (ui *UI) IsFiltering() bool {
 		}
 	}
 	if ui.activePage == repoPage {
-		if r, ok := ui.pages[repoPage].(*repo.Repo); ok && r.FinderOpen() {
+		if r, ok := ui.pages[repoPage].(*repo.Repo); ok && r.ModalOpen() {
 			return true
 		}
 	}

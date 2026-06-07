@@ -74,6 +74,7 @@ type Files struct {
 	lineNumber     bool
 	spinner        spinner.Model
 	cursor         int
+	pendingLine    int
 	blameView      bool
 }
 
@@ -243,9 +244,18 @@ func (f *Files) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 		f.currentContent = msg
 		f.code.UseGlamour = common.IsFileMarkdown(f.currentContent.content, f.currentContent.ext)
 		cmds = append(cmds, f.code.SetContent(msg.content, msg.ext))
-		f.code.GotoTop()
+		// pendingLine is set right before each FileContentMsg is produced, so we
+		// read it without clearing it — repo.go dispatches this message to the
+		// Files pane twice (direct + active-tab), and both passes must agree.
+		if f.pendingLine > 0 {
+			f.code.GotoLine(f.pendingLine)
+		} else {
+			f.code.GotoTop()
+		}
 	case OpenFileMsg:
 		cmds = append(cmds, f.openPathCmd(string(msg)))
+	case OpenFileAtMsg:
+		cmds = append(cmds, f.openPathAtCmd(msg.Path, msg.Line))
 	case FileBlameMsg:
 		f.currentBlame = msg
 		f.activeView = filesViewContent
@@ -254,6 +264,7 @@ func (f *Files) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 	case selector.SelectMsg:
 		switch sel := msg.IdentifiableItem.(type) {
 		case FileItem:
+			f.pendingLine = 0
 			f.currentItem = &sel
 			f.path = filepath.Join(f.path, sel.entry.Name())
 			if sel.entry.IsTree() {
@@ -551,8 +562,18 @@ func (f *Files) setItems(items []selector.IdentifiableItem) tea.Cmd {
 }
 
 // openPathCmd opens a file by its full repo-relative path (used by the fuzzy
-// file finder), landing the Files tab on that file's contents.
-func (f *Files) openPathCmd(p string) tea.Cmd {
+// file finder), landing the Files tab on that file's contents at the top.
+func (f *Files) openPathCmd(p string) tea.Cmd { return f.openPath(p, 0) }
+
+// openPathAtCmd opens a file by path and scrolls to a line, used by content
+// search to land on a specific grep hit.
+func (f *Files) openPathAtCmd(p string, line int) tea.Cmd { return f.openPath(p, line) }
+
+// openPath opens a file (or directory) by its full repo-relative path. For a
+// file, line > 0 scrolls the viewer to that line; line <= 0 starts at the top.
+// pendingLine is set here, inside the command, immediately before the
+// FileContentMsg is produced so the viewer scrolls correctly.
+func (f *Files) openPath(p string, line int) tea.Cmd {
 	return func() tea.Msg {
 		if f.repo == nil || f.ref == nil {
 			return nil
@@ -573,9 +594,11 @@ func (f *Files) openPathCmd(p string) tea.Cmd {
 		f.currentItem = &item
 		f.path = p
 		if entry.IsTree() {
+			f.pendingLine = 0
 			f.cursor = 0
 			return f.updateFilesCmd()
 		}
+		f.pendingLine = line
 		return f.selectFileCmd()
 	}
 }

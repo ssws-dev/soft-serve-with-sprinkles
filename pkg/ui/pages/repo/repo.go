@@ -61,6 +61,8 @@ type Repo struct {
 	finder       fileFinder
 	finderOpen   bool
 	finderFiles  []string
+	search       contentSearch
+	searchOpen   bool
 }
 
 // New returns a new Repo.
@@ -85,6 +87,7 @@ func New(c common.Common, comps ...common.TabComponent) *Repo {
 		panesReady: make([]bool, len(comps)),
 	}
 	r.finder = newFileFinder(c)
+	r.search = newContentSearch(c)
 	return r
 }
 
@@ -107,6 +110,7 @@ func (r *Repo) SetSize(width, height int) {
 		p.SetSize(width, height-hm)
 	}
 	r.finder.setSize(width, height-hm)
+	r.search.setSize(width, height-hm)
 }
 
 // Path returns the current component path.
@@ -114,11 +118,11 @@ func (r *Repo) Path() string {
 	return r.panes[r.activeTab].Path()
 }
 
-// FinderOpen reports whether the modal fuzzy file finder is open. The parent UI
-// uses this to keep its global keys (esc/back, quit, help) from firing while
-// the finder owns the keyboard.
-func (r *Repo) FinderOpen() bool {
-	return r.finderOpen
+// ModalOpen reports whether a modal overlay (file finder or content search) is
+// open. The parent UI uses this to keep its global keys (esc/back, quit, help)
+// from firing while the modal owns the keyboard.
+func (r *Repo) ModalOpen() bool {
+	return r.finderOpen || r.searchOpen
 }
 
 func (r *Repo) commonHelp() []key.Binding {
@@ -130,12 +134,13 @@ func (r *Repo) commonHelp() []key.Binding {
 	b = append(b, back)
 	b = append(b, tab)
 	b = append(b, findFile)
+	b = append(b, searchContent)
 	return b
 }
 
 // ShortHelp implements help.KeyMap.
 func (r *Repo) ShortHelp() []key.Binding {
-	if r.finderOpen {
+	if r.finderOpen || r.searchOpen {
 		return finderShortHelp()
 	}
 	b := r.commonHelp()
@@ -145,7 +150,7 @@ func (r *Repo) ShortHelp() []key.Binding {
 
 // FullHelp implements help.KeyMap.
 func (r *Repo) FullHelp() [][]key.Binding {
-	if r.finderOpen {
+	if r.finderOpen || r.searchOpen {
 		return [][]key.Binding{finderShortHelp()}
 	}
 	b := make([][]key.Binding, 0)
@@ -174,8 +179,14 @@ func (r *Repo) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 		if r.finderOpen {
 			return r.updateFinder(kp)
 		}
+		if r.searchOpen {
+			return r.updateSearch(kp)
+		}
 		if key.Matches(kp, findFile) && r.state == readyState {
 			return r.openFinder()
+		}
+		if key.Matches(kp, searchContent) && r.state == readyState {
+			return r.openSearch()
 		}
 	}
 	switch msg := msg.(type) {
@@ -248,9 +259,15 @@ func (r *Repo) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 		cmds = append(cmds, r.updateTabComponent(&Files{}, msg))
 	case OpenFileMsg:
 		cmds = append(cmds, r.updateTabComponent(&Files{}, msg))
+	case OpenFileAtMsg:
+		cmds = append(cmds, r.updateTabComponent(&Files{}, msg))
 	case finderFilesMsg:
 		r.finderFiles = msg
 		r.finder.setFiles(msg)
+	case searchResultMsg:
+		if r.searchOpen && msg.query == strings.TrimSpace(r.search.input.Value()) {
+			r.search.setResults(msg.results)
+		}
 	case LogItemsMsg, LogDiffMsg, LogCountMsg:
 		cmds = append(cmds, r.updateTabComponent(&Log{}, msg))
 	case RefItemsMsg:
@@ -338,9 +355,12 @@ func (r *Repo) View() string {
 	case loadingState:
 		main = fmt.Sprintf("%s loading…", r.spinner.View())
 	case readyState:
-		if r.finderOpen {
+		switch {
+		case r.finderOpen:
 			main = r.finder.view()
-		} else {
+		case r.searchOpen:
+			main = r.search.view()
+		default:
 			main = r.panes[r.activeTab].View()
 		}
 		statusbar = r.statusbar.View()

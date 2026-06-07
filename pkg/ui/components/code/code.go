@@ -162,6 +162,20 @@ func (r *Code) GotoBottom() {
 	r.Viewport.GotoBottom()
 }
 
+// GotoLine scrolls the viewport so the given 1-based line is roughly centered.
+// It is approximate when content soft-wraps.
+func (r *Code) GotoLine(line int) {
+	if line <= 1 {
+		r.Viewport.GotoTop()
+		return
+	}
+	off := line - 1 - r.Viewport.Model.Height()/2
+	if off < 0 {
+		off = 0
+	}
+	r.Viewport.Model.SetYOffset(off)
+}
+
 // HalfViewDown moves the viewport down by half the viewport height.
 func (r *Code) HalfViewDown() {
 	r.Viewport.HalfViewDown()
