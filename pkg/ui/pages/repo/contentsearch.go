@@ -148,19 +148,18 @@ func (m contentSearch) view() string {
 		}
 		for i := start; i < end; i++ {
 			r := m.results[i]
-			// Lay out each row as `<prefix><loc>  <text>`, truncating the text
-			// to whatever space is left so nothing wraps inside the box.
-			loc := common.TruncateString(fmt.Sprintf("%s:%d", r.path, r.line), innerWidth-6)
-			avail := innerWidth - 4 - lipgloss.Width(loc)
-			if avail < 1 {
-				avail = 1
-			}
-			text := common.TruncateString(strings.TrimSpace(r.text), avail)
+			// Assemble `<prefix><loc>  <text>` then truncate the whole styled row
+			// (ANSI-aware) so a long match line can't wrap and grow the box. A row
+			// of exactly the inner width still wraps, so leave a small margin.
+			loc := fmt.Sprintf("%s:%d", r.path, r.line)
+			text := strings.TrimSpace(r.text)
+			var row string
 			if i == m.cursor {
-				body.WriteString(hi.Render("> ") + hi.Render(loc) + "  " + bold.Render(text))
+				row = hi.Render("> "+loc) + "  " + bold.Render(text)
 			} else {
-				body.WriteString("  " + dim.Render(loc) + "  " + text)
+				row = "  " + dim.Render(loc) + "  " + text
 			}
+			body.WriteString(common.TruncateString(row, innerWidth-2))
 			if i < end-1 {
 				body.WriteByte('\n')
 			}
