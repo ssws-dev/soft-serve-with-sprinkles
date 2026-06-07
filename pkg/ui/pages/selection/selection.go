@@ -10,6 +10,7 @@ import (
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/soft-serve/pkg/access"
 	"github.com/charmbracelet/soft-serve/pkg/backend"
+	"github.com/charmbracelet/soft-serve/pkg/proto"
 	"github.com/charmbracelet/soft-serve/pkg/ui/common"
 	"github.com/charmbracelet/soft-serve/pkg/ui/components/code"
 	"github.com/charmbracelet/soft-serve/pkg/ui/components/selector"
@@ -24,6 +25,7 @@ type pane int
 
 const (
 	selectorPane pane = iota
+	activityPane
 	readmePane
 	lastPane
 )
@@ -31,6 +33,7 @@ const (
 func (p pane) String() string {
 	return []string{
 		"Repositories",
+		"Activity",
 		"About",
 	}[p]
 }
@@ -40,6 +43,7 @@ type Selection struct {
 	common     common.Common
 	readme     *code.Code
 	selector   *selector.Selector
+	activity   *activity
 	activePane pane
 	tabs       *tabs.Tabs
 }
@@ -47,7 +51,7 @@ type Selection struct {
 // New creates a new selection model.
 func New(c common.Common) *Selection {
 	ts := make([]string, lastPane)
-	for i, b := range []pane{selectorPane, readmePane} {
+	for i, b := range []pane{selectorPane, activityPane, readmePane} {
 		ts[i] = b.String()
 	}
 	t := tabs.New(c, ts)
@@ -60,6 +64,7 @@ func New(c common.Common) *Selection {
 		common:     c,
 		activePane: selectorPane, // start with the selector focused
 		tabs:       t,
+		activity:   newActivity(c),
 	}
 	readme := code.New(c, "", "")
 	readme.UseGlamour = true
@@ -100,6 +105,7 @@ func (s *Selection) SetSize(width, height int) {
 	s.tabs.SetSize(width, height-hm)
 	s.selector.SetSize(width-wm, height-hm)
 	s.readme.SetSize(width-wm, height-hm-1) // -1 for readme status line
+	s.activity.setSize(width-wm, height-hm)
 }
 
 // IsFiltering returns true if the selector is currently filtering.
@@ -200,6 +206,7 @@ func (s *Selection) Init() tea.Cmd {
 		return common.ErrorCmd(err)
 	}
 	sortedItems := make(Items, 0)
+	visibleRepos := make([]proto.Repository, 0)
 	for _, r := range repos {
 		if r.Name() == ".soft-serve" {
 			readme, path, err := backend.Readme(r, nil)
@@ -221,6 +228,7 @@ func (s *Selection) Init() tea.Cmd {
 				continue
 			}
 			sortedItems = append(sortedItems, item)
+			visibleRepos = append(visibleRepos, r)
 		}
 	}
 	sort.Sort(sortedItems)
@@ -232,7 +240,40 @@ func (s *Selection) Init() tea.Cmd {
 		s.selector.Init(),
 		s.selector.SetItems(items),
 		readmeCmd,
+		s.loadActivityCmd(visibleRepos),
 	)
+}
+
+// loadActivityCmd fetches the latest commit of every visible repo for the
+// activity feed, newest first. Repos with no commits (empty) are skipped.
+func (s *Selection) loadActivityCmd(repos []proto.Repository) tea.Cmd {
+	return func() tea.Msg {
+		entries := make([]activityEntry, 0, len(repos))
+		for _, r := range repos {
+			gr, err := r.Open()
+			if err != nil {
+				continue
+			}
+			head, err := gr.HEAD()
+			if err != nil {
+				continue
+			}
+			commits, err := gr.CommitsByPage(head, 1, 1)
+			if err != nil || len(commits) == 0 {
+				continue
+			}
+			c := commits[0]
+			entries = append(entries, activityEntry{
+				repo:    r.Name(),
+				summary: c.Summary(),
+				when:    c.Committer.When,
+			})
+		}
+		sort.Slice(entries, func(i, j int) bool {
+			return entries[i].when.After(entries[j].when)
+		})
+		return activityMsg(entries)
+	}
 }
 
 // Update implements tea.Model.
@@ -265,6 +306,8 @@ func (s *Selection) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 		}
 	case tabs.ActiveTabMsg:
 		s.activePane = pane(msg)
+	case activityMsg:
+		s.activity.setEntries(msg)
 	}
 	switch s.activePane {
 	case readmePane:
@@ -306,6 +349,10 @@ func (s *Selection) View() string {
 			s.readme.View(),
 			readmeStatus,
 		))
+	case activityPane:
+		as := lipgloss.NewStyle().
+			Height(s.common.Height - hm)
+		view = as.Render(s.activity.View())
 	}
 	if s.activePane != selectorPane || s.FilterState() != list.Filtering {
 		tabs := s.common.Styles.Tabs.Render(s.tabs.View())
