@@ -195,11 +195,11 @@ func (r *Repo) openFinder() (common.Model, tea.Cmd) {
 }
 
 func (r *Repo) updateFinder(msg tea.KeyPressMsg) (common.Model, tea.Cmd) {
-	switch msg.String() {
-	case "esc":
+	switch {
+	case msg.String() == "esc" || key.Matches(msg, r.common.KeyMap.Back):
 		r.finderOpen = false
 		return r, nil
-	case "enter":
+	case msg.String() == "enter":
 		r.finderOpen = false
 		if p, ok := r.finder.selected(); ok {
 			return r, tea.Batch(switchTabCmd(&Files{}), openFileMsgCmd(p))

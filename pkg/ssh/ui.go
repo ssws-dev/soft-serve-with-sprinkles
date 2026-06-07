@@ -162,6 +162,11 @@ func (ui *UI) IsFiltering() bool {
 			return true
 		}
 	}
+	if ui.activePage == repoPage {
+		if r, ok := ui.pages[repoPage].(*repo.Repo); ok && r.FinderOpen() {
+			return true
+		}
+	}
 	return false
 }
 
@@ -186,7 +191,7 @@ func (ui *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			ui.state = readyState
 			// Always show the footer on error.
 			ui.showFooter = ui.footer.ShowAll()
-		case key.Matches(msg, ui.common.KeyMap.Help):
+		case key.Matches(msg, ui.common.KeyMap.Help) && !ui.IsFiltering():
 			cmds = append(cmds, footer.ToggleFooterCmd)
 		case key.Matches(msg, ui.common.KeyMap.Quit):
 			if !ui.IsFiltering() {
@@ -196,6 +201,7 @@ func (ui *UI) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			}
 		case ui.activePage == repoPage &&
 			ui.pages[ui.activePage].(*repo.Repo).Path() == "" &&
+			!ui.IsFiltering() &&
 			key.Matches(msg, ui.common.KeyMap.Back):
 			ui.activePage = selectionPage
 			// Always show the footer on selection page.

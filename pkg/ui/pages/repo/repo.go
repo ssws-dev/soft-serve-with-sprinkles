@@ -114,6 +114,13 @@ func (r *Repo) Path() string {
 	return r.panes[r.activeTab].Path()
 }
 
+// FinderOpen reports whether the modal fuzzy file finder is open. The parent UI
+// uses this to keep its global keys (esc/back, quit, help) from firing while
+// the finder owns the keyboard.
+func (r *Repo) FinderOpen() bool {
+	return r.finderOpen
+}
+
 func (r *Repo) commonHelp() []key.Binding {
 	b := make([]key.Binding, 0)
 	back := r.common.KeyMap.Back
