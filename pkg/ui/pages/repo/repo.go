@@ -135,6 +135,8 @@ func (r *Repo) commonHelp() []key.Binding {
 	b = append(b, tab)
 	b = append(b, findFile)
 	b = append(b, searchContent)
+	b = append(b, copyCloneSSH)
+	b = append(b, copyCloneHTTP)
 	return b
 }
 
@@ -187,6 +189,12 @@ func (r *Repo) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 		}
 		if key.Matches(kp, searchContent) && r.state == readyState {
 			return r.openSearch()
+		}
+		if key.Matches(kp, copyCloneSSH) && r.state == readyState {
+			return r, r.copyCloneURL(false)
+		}
+		if key.Matches(kp, copyCloneHTTP) && r.state == readyState {
+			return r, r.copyCloneURL(true)
 		}
 	}
 	switch msg := msg.(type) {
