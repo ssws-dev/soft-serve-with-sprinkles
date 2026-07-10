@@ -8,6 +8,7 @@ import BlobView from '../components/repo/BlobView'
 import CommitList from '../components/repo/CommitList'
 import CommitView from '../components/repo/CommitView'
 import IssuesList from '../components/repo/IssuesList'
+import IssueThread from '../components/repo/IssueThread'
 
 export default function RepoView() {
   const params = useParams()
@@ -22,6 +23,7 @@ export default function RepoView() {
   const sha = sp.get('sha') ?? ''
   const onCommitsTab = sha !== '' || sp.get('tab') === 'commits'
   const onIssuesTab = sp.get('tab') === 'issues'
+  const issueId = sp.get('issue') ?? ''
 
   const navigate = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(sp)
@@ -116,7 +118,18 @@ export default function RepoView() {
             </button>
           </div>
 
-          {onIssuesTab ? (
+          {onIssuesTab && issueId ? (
+            <div className="space-y-3">
+              <button
+                type="button"
+                onClick={() => navigate({ issue: null })}
+                className="inline-block text-sm text-neutral-500 hover:text-raspberry"
+              >
+                ← all issues
+              </button>
+              <IssueThread repo={repo} id={issueId} />
+            </div>
+          ) : onIssuesTab ? (
             <IssuesList repo={repo} refName={refName} />
           ) : sha ? (
             <div className="space-y-3">

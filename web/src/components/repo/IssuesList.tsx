@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Link, useNavigate } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useIssues } from '../../lib/queries'
 import { useListNav } from '../../lib/useKeyboardNav'
 import { Badge, cx, Empty, ErrorState, relativeTime, Spinner } from '../ui'
@@ -30,12 +29,25 @@ function StateDot({ state }: { state: 'open' | 'closed' }) {
 
 export default function IssuesList({ repo, refName }: { repo: string; refName: string }) {
   const navigate = useNavigate()
-  const [filter, setFilter] = useState<Filter>('open')
+  // The filter lives in the URL (?state=) so opening an issue and navigating
+  // back — or sharing the link — keeps the selected filter.
+  const [sp, setSp] = useSearchParams()
+  const rawState = sp.get('state')
+  const filter: Filter = rawState === 'closed' || rawState === 'all' ? rawState : 'open'
+  const setFilter = (value: Filter) => {
+    const next = new URLSearchParams(sp)
+    if (value === 'open') next.delete('state')
+    else next.set('state', value)
+    setSp(next)
+  }
   const query = useIssues(repo, filter)
   const issues = query.data?.issues ?? []
 
-  const issueLink = (id: string) =>
-    `/r/${repo}?${new URLSearchParams({ ref: refName, tab: 'issues', issue: id }).toString()}`
+  const issueLink = (id: string) => {
+    const params = new URLSearchParams({ ref: refName, tab: 'issues', issue: id })
+    if (filter !== 'open') params.set('state', filter)
+    return `/r/${repo}?${params.toString()}`
+  }
 
   const { index, containerRef, help, setHelp } = useListNav({
     count: issues.length,

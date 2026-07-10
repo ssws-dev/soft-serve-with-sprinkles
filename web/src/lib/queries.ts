@@ -4,6 +4,7 @@ import {
   blobSchema,
   commitDetailSchema,
   issuesSchema,
+  issueThreadSchema,
   logSchema,
   readmeSchema,
   refsSchema,
@@ -69,6 +70,15 @@ export function useIssues(repo: string, state: 'open' | 'closed' | 'all', enable
     queryKey: ['issues', repo, state],
     queryFn: () => apiGet(repoUrl(repo, '/issues', { state }), issuesSchema),
     enabled: enabled && repo.length > 0,
+  })
+}
+
+export function useIssue(repo: string, id: string) {
+  return useQuery({
+    queryKey: ['issue', repo, id],
+    queryFn: () => apiGet(repoUrl(repo, `/issues/${id}`), issueThreadSchema),
+    enabled: repo.length > 0 && id.length > 0,
+    retry: false, // a 404 (bad/stale id) is a normal, expected outcome
   })
 }
 

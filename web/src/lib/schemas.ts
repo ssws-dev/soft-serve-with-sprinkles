@@ -123,6 +123,19 @@ export const issuesSchema = z.object({
   issues: z.array(issueListItemSchema),
 })
 
+export const issueCommentSchema = z.object({
+  author: z.string(),
+  body: z.string(),
+  createdAt: z.string(),
+  edited: z.boolean(),
+})
+export type IssueComment = z.infer<typeof issueCommentSchema>
+
+export const issueThreadSchema = issueListItemSchema.extend({
+  comments: z.array(issueCommentSchema),
+})
+export type IssueThread = z.infer<typeof issueThreadSchema>
+
 export const userSchema = z.object({
   authenticated: z.boolean(),
   username: z.string().optional(),
