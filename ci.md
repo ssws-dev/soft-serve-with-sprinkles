@@ -10,7 +10,7 @@ This Soft Serve ships two native trigger mechanisms, plus a mirror escape hatch:
 | Mechanism | Runs | Reaches | Use it for |
 | --- | --- | --- | --- |
 | **Server-side git hooks** | On the server, as the `soft-serve` user, synchronously | Anything the box can reach (no network restrictions) | Same-box "push → deploy", or `curl` an internal CI API |
-| **Webhooks** | Out from the server, async HTTP POST | **Public** endpoints only (SSRF-blocked from private IPs — see below) | External CI that speaks webhooks (Woodpecker, Drone, Jenkins, custom) |
+| **Webhooks** | Out from the server, async HTTP POST | **Public** endpoints only (SSRF-blocked from private IPs — see below) | External CI that accepts a generic webhook (Jenkins, Buildbot, a custom receiver). ⚠️ Woodpecker/Drone do *not* — they require forge integration for OAuth. |
 | **Mirror out** | A hook that `git push`es elsewhere | A forge with its own CI (GitHub/GitLab) | Borrowing the GitHub Actions / GitLab CI ecosystem |
 
 > **No status comes back.** Soft Serve does not display build status, checks, or
@@ -310,9 +310,12 @@ git push --mirror "git@github.com:owner/${SOFT_SERVE_REPO_NAME##*/}.git" || \
 
 1. **Push-to-deploy, same box** → `post-receive.d/` checkout + restart. No
    network, no external service.
-2. **Real pipelines, self-hosted** → run a webhook-driven runner (e.g.
-   **Woodpecker**), expose *its* hook endpoint at a public `*.bcc.sh` front door
-   so the SSRF check passes, register a secret-signed `push` webhook.
+2. **Real pipelines, self-hosted** → wrap **[nektos/act](https://github.com/nektos/act)**
+   with a small receiver (see [forge-parity.md](forge-parity.md) § CI/CD): a hook or
+   webhook triggers it, act runs the repo's `.github/workflows/` in Docker. (Woodpecker
+   is *not* an option here — it [requires forge integration for
+   OAuth](https://github.com/woodpecker-ci/woodpecker/discussions/3591) and can't be
+   driven by a generic webhook; same for Drone and Gitea's `act_runner`.)
 3. **Borrow GitHub Actions** → `post-receive.d/` mirror push to GitHub; pipelines
    run there. Or trigger Actions directly via a `repository_dispatch` webhook to
    the GitHub API (a public endpoint, so SSRF-safe).

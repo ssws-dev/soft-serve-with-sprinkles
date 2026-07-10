@@ -130,8 +130,10 @@ WebUIController(ctx, router)    // NEW: static assets + SPA index fallback (repl
 > The shipped endpoints use **query params** for `ref`/`path`/`sha` so they can contain slashes,
 > rather than the path-style sketch below. Live shape: `GET /api/v1/repos`,
 > `/repos/{repo}` (+ `defaultBranch`), `/repos/{repo}/refs`, `/tree?ref=&path=`, `/blob?ref=&path=`,
-> `/log?ref=&page=&per_page=`, `/commit?sha=`, `/readme?ref=`. All anonymous read-only: private and
-> hidden repos are filtered from the list and 404 for unauthenticated callers.
+> `/log?ref=&page=&per_page=`, `/commit?sha=`, `/readme?ref=`, and — via `pkg/gitbug` reading
+> git-bug data from `refs/bugs/*` — `/issues?state=open|closed|all` and `/issues/{id}` (full or
+> prefix id). All anonymous read-only: private and hidden repos are filtered from the list and 404
+> for unauthenticated callers.
 
 | Method & path                                   | Returns                                            |
 | ----------------------------------------------- | -------------------------------------------------- |
@@ -218,6 +220,8 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
 - [x] **Phase 3** — Web auth via Soft Serve access tokens (`Authorization: token …` → `UserByAccessToken`); private repos appear when signed in. Also shipped: nested-folder navigation, global search, vim keyboard nav, favorites, and syntax highlighting.
 - [x] **Phase 4** — TUI sprinkles: a **fuzzy file finder** (`ctrl+p`, `git ls-tree -r` + `sahilm/fuzzy`) and **in-repo content search** (`/`, live `git grep -I -i -F`) — both modal pickers over the repo that open the hit in the file viewer; content search scrolls to the matching line. Plus a **Stats tab**: language breakdown (`git ls-tree -r -l` + chroma lexers) and a 12-week commit-activity sparkline with author/commit counts (`git/stats.go`); and an **Activity** tab on the repo-list page showing each repo's latest commit, newest first; plus `y`/`Y` keybinds to copy a repo's SSH/HTTP clone command to the clipboard (OSC52). (Diff viewer, file/diff syntax highlighting, and blame already exist upstream.)
 - [ ] **Phase 5** *(optional)* — Web write actions (create repo, edit description, settings).
+- [ ] **Phases 6+** — Forge parity: releases-from-tags, archive downloads, commit statuses, an
+  act-based CI runner sidecar, and (maybe) git-bug-backed issues. Full plan: [forge-parity.md](forge-parity.md).
 
 ---
 
