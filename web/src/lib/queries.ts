@@ -3,6 +3,7 @@ import { apiGet, repoUrl } from './api'
 import {
   blobSchema,
   commitDetailSchema,
+  commitStatusesSchema,
   issuesSchema,
   issueThreadSchema,
   logSchema,
@@ -71,6 +72,14 @@ export function useIssues(repo: string, state: 'open' | 'closed' | 'all', enable
     queryKey: ['issues', repo, state],
     queryFn: () => apiGet(repoUrl(repo, '/issues', { state }), issuesSchema),
     enabled: enabled && repo.length > 0,
+  })
+}
+
+export function useCommitStatuses(repo: string, sha: string) {
+  return useQuery({
+    queryKey: ['statuses', repo, sha],
+    queryFn: () => apiGet(repoUrl(repo, '/statuses', { sha }), commitStatusesSchema),
+    enabled: repo.length > 0 && sha.length > 0,
   })
 }
 

@@ -4,6 +4,7 @@ import { useListNav } from '../../lib/useKeyboardNav'
 import { cx, ErrorState, relativeTime, Spinner } from '../ui'
 import KeyboardHelp from '../KeyboardHelp'
 import DiffView from '../DiffView'
+import { StatusList } from './CommitStatus'
 
 const HELP: [string, string][] = [
   ['h / ←', 'back to commits'],
@@ -60,6 +61,8 @@ export default function CommitView({
               </span>
             </div>
           </div>
+
+          <StatusList repo={repo} sha={sha} />
 
           {c.data.files.length > 0 && (
             <div className="overflow-hidden rounded-xl border border-black/5 bg-white">

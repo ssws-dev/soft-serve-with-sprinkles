@@ -123,6 +123,25 @@ export const issuesSchema = z.object({
   issues: z.array(issueListItemSchema),
 })
 
+export const commitStatusStateSchema = z.enum(['pending', 'success', 'failure', 'error'])
+export type CommitStatusState = z.infer<typeof commitStatusStateSchema>
+
+export const commitStatusSchema = z.object({
+  context: z.string(),
+  state: commitStatusStateSchema,
+  description: z.string(),
+  targetUrl: z.string(),
+  createdAt: z.string(),
+  updatedAt: z.string(),
+})
+export type CommitStatus = z.infer<typeof commitStatusSchema>
+
+export const commitStatusesSchema = z.object({
+  sha: z.string(),
+  overall: z.union([commitStatusStateSchema, z.literal('')]),
+  statuses: z.array(commitStatusSchema),
+})
+
 export const releaseSchema = z.object({
   tag: z.string(),
   name: z.string(),

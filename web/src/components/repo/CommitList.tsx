@@ -4,6 +4,7 @@ import { useLog } from '../../lib/queries'
 import { useListNav } from '../../lib/useKeyboardNav'
 import { cx, Empty, ErrorState, relativeTime, Spinner } from '../ui'
 import KeyboardHelp from '../KeyboardHelp'
+import { StatusGlyph } from './CommitStatus'
 
 const HELP: [string, string][] = [
   ['j / k', 'move down / up'],
@@ -38,7 +39,10 @@ export default function CommitList({ repo, refName }: { repo: string; refName: s
       {log.data && commits.length === 0 && <Empty>No commits on this ref.</Empty>}
 
       {commits.length > 0 && (
-        <div ref={containerRef} className="overflow-hidden rounded-xl border border-black/5 bg-white">
+        <div
+          ref={containerRef}
+          className="overflow-hidden rounded-xl border border-black/5 bg-white"
+        >
           {commits.map((c, i) => (
             <Link
               key={c.sha}
@@ -55,9 +59,12 @@ export default function CommitList({ repo, refName }: { repo: string; refName: s
                   {c.author.name} · {relativeTime(c.when)}
                 </div>
               </div>
-              <code className="shrink-0 rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">
-                {c.shortSha}
-              </code>
+              <span className="flex shrink-0 items-center gap-2">
+                <StatusGlyph repo={repo} sha={c.sha} />
+                <code className="rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">
+                  {c.shortSha}
+                </code>
+              </span>
             </Link>
           ))}
         </div>
