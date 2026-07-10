@@ -132,7 +132,11 @@ WebUIController(ctx, router)    // NEW: static assets + SPA index fallback (repl
 > `/repos/{repo}` (+ `defaultBranch`), `/repos/{repo}/refs`, `/tree?ref=&path=`, `/blob?ref=&path=`,
 > `/log?ref=&page=&per_page=`, `/commit?sha=`, `/readme?ref=`, and — via `pkg/gitbug` reading
 > git-bug data from `refs/bugs/*` — `/issues?state=open|closed|all` and `/issues/{id}` (full or
-> prefix id). All anonymous read-only: private and hidden repos are filtered from the list and 404
+> prefix id). Releases: `/releases` (from tags, each with an `assets` list),
+> `/releases/{tag}/assets/{name}` (`GET` streamed download; `PUT` upload with **write** token,
+> capped by `releases.max_asset_size`, stored under `$DATA_PATH/releases/`), `/archive?ref=&format=`,
+> `/raw?ref=&path=`. Statuses: `/statuses?sha=` (read), `POST /statuses/{sha}` (write token).
+> All reads anonymous: private and hidden repos are filtered from the list and 404
 > for unauthenticated callers.
 
 | Method & path                                   | Returns                                            |

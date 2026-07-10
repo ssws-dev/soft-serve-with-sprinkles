@@ -139,6 +139,13 @@ type JobsConfig struct {
 	MirrorPull string `env:"MIRROR_PULL" yaml:"mirror_pull"`
 }
 
+// ReleasesConfig is the configuration for release assets.
+type ReleasesConfig struct {
+	// MaxAssetSize is the maximum size in bytes of a single uploaded
+	// release asset.
+	MaxAssetSize int64 `env:"MAX_ASSET_SIZE" yaml:"max_asset_size"`
+}
+
 // Config is the configuration for Soft Serve.
 type Config struct {
 	// Name is the name of the server.
@@ -167,6 +174,9 @@ type Config struct {
 
 	// Jobs is the configuration for cron jobs
 	Jobs JobsConfig `envPrefix:"JOBS_" yaml:"jobs"`
+
+	// Releases is the configuration for release assets.
+	Releases ReleasesConfig `envPrefix:"RELEASES_" yaml:"releases"`
 
 	// InitialAdminKeys is a list of public keys that will be added to the list of admins.
 	InitialAdminKeys []string `env:"INITIAL_ADMIN_KEYS" envSeparator:"\n" yaml:"initial_admin_keys"`
@@ -395,6 +405,9 @@ func DefaultConfig() *Config {
 		},
 		Jobs: JobsConfig{
 			MirrorPull: "@every 10m",
+		},
+		Releases: ReleasesConfig{
+			MaxAssetSize: 512 * 1024 * 1024, // 512 MiB
 		},
 	}
 }

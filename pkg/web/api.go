@@ -16,6 +16,7 @@ import (
 	gitb "github.com/charmbracelet/soft-serve/git"
 	"github.com/charmbracelet/soft-serve/pkg/access"
 	"github.com/charmbracelet/soft-serve/pkg/backend"
+	"github.com/charmbracelet/soft-serve/pkg/config"
 	"github.com/charmbracelet/soft-serve/pkg/db"
 	"github.com/charmbracelet/soft-serve/pkg/db/models"
 	"github.com/charmbracelet/soft-serve/pkg/gitbug"
@@ -47,6 +48,8 @@ func APIController(_ context.Context, r *mux.Router) {
 	s.HandleFunc("/repos/{repo:.*}/issues", apiIssues).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/statuses/{sha:[0-9a-fA-F]+}", apiPostStatus).Methods(http.MethodPost)
 	s.HandleFunc("/repos/{repo:.*}/statuses", apiGetStatuses).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/releases/{tag}/assets/{name}", apiUploadAsset).Methods(http.MethodPut)
+	s.HandleFunc("/repos/{repo:.*}/releases/{tag}/assets/{name}", apiDownloadAsset).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/releases", apiReleases).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/archive", apiArchive).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/raw", apiRaw).Methods(http.MethodGet)
@@ -644,13 +647,14 @@ func apiPostStatus(w http.ResponseWriter, r *http.Request) {
 // and their tagger; lightweight tags have null notes and fall back to the
 // target commit's author and date.
 type releaseMeta struct {
-	Tag       string     `json:"tag"`
-	Name      string     `json:"name"`
-	Notes     *string    `json:"notes"`
-	Annotated bool       `json:"annotated"`
-	Tagger    *signature `json:"tagger,omitempty"`
-	Date      time.Time  `json:"date"`
-	TargetSHA string     `json:"targetSha"`
+	Tag       string      `json:"tag"`
+	Name      string      `json:"name"`
+	Notes     *string     `json:"notes"`
+	Annotated bool        `json:"annotated"`
+	Tagger    *signature  `json:"tagger,omitempty"`
+	Date      time.Time   `json:"date"`
+	TargetSHA string      `json:"targetSha"`
+	Assets    []assetMeta `json:"assets"`
 }
 
 // apiReleases lists the repo's tags as releases, newest first.
@@ -670,6 +674,7 @@ func apiReleases(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "failed to read tags")
 		return
 	}
+	dataPath := config.FromContext(r.Context()).DataPath
 	out := make([]releaseMeta, 0, len(tags))
 	for _, t := range tags {
 		m := releaseMeta{
@@ -678,6 +683,7 @@ func apiReleases(w http.ResponseWriter, r *http.Request) {
 			Annotated: t.Annotated,
 			Date:      t.When,
 			TargetSHA: t.TargetSHA,
+			Assets:    listAssets(dataPath, rp.Name(), t.Name),
 		}
 		if t.Annotated {
 			notes := t.Message

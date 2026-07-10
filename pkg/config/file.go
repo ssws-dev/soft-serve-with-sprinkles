@@ -144,6 +144,11 @@ lfs:
 jobs:
   mirror_pull: "{{ .Jobs.MirrorPull }}"
 
+# Release asset configuration.
+releases:
+  # Maximum size in bytes of a single uploaded release asset.
+  max_asset_size: {{ .Releases.MaxAssetSize }}
+
 # Additional admin keys.
 #initial_admin_keys:
 #  - "ssh-rsa AAAAB3NzaC1yc2..."
