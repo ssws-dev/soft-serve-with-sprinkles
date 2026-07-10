@@ -440,6 +440,10 @@ resolve public).
 3. **Borrow GitHub Actions** → `post-receive.d/` mirror push to GitHub; pipelines
    run there. Or trigger Actions directly via a `repository_dispatch` webhook to
    the GitHub API (a public endpoint, so SSRF-safe).
+4. **Publish release artifacts** → goreleaser custom publisher (or any CI job)
+   `curl -T`s binaries onto a tag's release: see
+   [forge-parity.md § Publishing from goreleaser](forge-parity.md) for the
+   verified snippet.
 
 ---
 

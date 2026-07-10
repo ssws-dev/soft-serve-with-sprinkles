@@ -56,14 +56,52 @@ retroactively for every existing repo and costs zero storage or schema.
 
 Anyone using **goreleaser** or `git tag -a` today gets a Releases page for free.
 
-### v2 — uploadable artifacts (adds storage, later)
+### v2 — uploadable artifacts — ✅ shipped
 
-- `PUT /api/v1/repos/{repo}/releases/{tag}/assets/{name}` — token-auth'd, write access required.
-  Files land in `$SOFT_SERVE_DATA_PATH/releases/<repo>/<tag>/` (backed up with the data dir, like
-  hooks and LFS). Size cap in config.
-- **goreleaser integration needs no goreleaser support:** its [custom publishers]
-  (https://goreleaser.com/customization/publishers/) run an arbitrary command per artifact —
-  a two-line `curl -T` against the endpoint above. CI (below) can do the same.
+- `PUT /api/v1/repos/{repo}/releases/{tag}/assets/{name}` — token-auth'd, write access required;
+  404 for tags that don't exist; re-uploading a name replaces it. Files land in
+  `$SOFT_SERVE_DATA_PATH/releases/<repo>/<tag>/` (backed up with the data dir, like hooks and
+  LFS). Size cap: `releases.max_asset_size` in config.yaml (default 512 MiB,
+  `SOFT_SERVE_RELEASES_MAX_ASSET_SIZE` env) — over-cap uploads get 413. Tag and asset names must
+  be single safe path segments (no separators, no leading dots) — anything else is rejected 400.
+- `GET …/assets/{name}` — streamed download under normal read rules; the releases list carries
+  `assets: [{name, size}]` and the web UI Releases tab renders an Assets section per release.
+- Known gap: deleting/renaming a repo orphans `$DATA_PATH/releases/<old-name>` — remove manually.
+
+#### Publishing from goreleaser (verified recipe)
+
+goreleaser needs no Soft Serve support — its [custom
+publishers](https://goreleaser.com/customization/publishers/) run a command per artifact.
+Verified end-to-end 2026-07-10 (goreleaser v2): `goreleaser release --clean` built, archived,
+and published two platform archives + the checksums file straight onto the Releases tab.
+
+```yaml
+# .goreleaser.yml
+release:
+  disable: true # no GitHub/GitLab — Soft Serve is the destination
+publishers:
+  - name: soft-serve
+    checksum: true # include the checksums file
+    cmd: >-
+      curl -fsS -T "{{ .ArtifactPath }}"
+      -H "Authorization: token {{ .Env.SOFT_SERVE_TOKEN }}"
+      "{{ .Env.SOFT_SERVE_URL }}/api/v1/repos/{{ .Env.SOFT_SERVE_REPO }}/releases/{{ .Tag }}/assets/{{ .ArtifactName }}"
+```
+
+```bash
+# one-time: a token with write access to the repo
+export SOFT_SERVE_TOKEN=$(ssh -p 23231 <host> token create goreleaser)
+export SOFT_SERVE_URL=https://code.example.com   # your Soft Serve base URL
+export SOFT_SERVE_REPO=owner/repo
+
+git tag -a v1.0.0 -m "Release notes here"   # the annotated tag IS the release
+git push origin main --tags                 # tag must exist server-side before publishing
+goreleaser release --clean
+```
+
+Uploads land next to the tag-derived release notes; anything over `releases.max_asset_size`
+is refused with 413. The same `curl -T` line works from any CI job — including an act workflow
+run by the [sprinkle-runner](ci.md) (publish on tag push, closing the release loop).
 
 ---
 
