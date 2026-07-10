@@ -7,6 +7,7 @@ import FileBrowser from '../components/repo/FileBrowser'
 import BlobView from '../components/repo/BlobView'
 import CommitList from '../components/repo/CommitList'
 import CommitView from '../components/repo/CommitView'
+import IssuesList from '../components/repo/IssuesList'
 
 export default function RepoView() {
   const params = useParams()
@@ -20,6 +21,7 @@ export default function RepoView() {
   const blob = sp.get('blob') ?? ''
   const sha = sp.get('sha') ?? ''
   const onCommitsTab = sha !== '' || sp.get('tab') === 'commits'
+  const onIssuesTab = sp.get('tab') === 'issues'
 
   const navigate = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(sp)
@@ -87,21 +89,36 @@ export default function RepoView() {
           <div className="flex gap-1 border-b border-black/5">
             <button
               type="button"
-              onClick={() => navigate({ tab: null, sha: null, blob: null, path: null })}
-              className={tabClass(!onCommitsTab)}
+              onClick={() =>
+                navigate({ tab: null, sha: null, blob: null, path: null, issue: null })
+              }
+              className={tabClass(!onCommitsTab && !onIssuesTab)}
             >
               Files
             </button>
             <button
               type="button"
-              onClick={() => navigate({ tab: 'commits', sha: null, blob: null, path: null })}
+              onClick={() =>
+                navigate({ tab: 'commits', sha: null, blob: null, path: null, issue: null })
+              }
               className={tabClass(onCommitsTab)}
             >
               Commits
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                navigate({ tab: 'issues', sha: null, blob: null, path: null, issue: null })
+              }
+              className={tabClass(onIssuesTab)}
+            >
+              Issues
+            </button>
           </div>
 
-          {sha ? (
+          {onIssuesTab ? (
+            <IssuesList repo={repo} refName={refName} />
+          ) : sha ? (
             <div className="space-y-3">
               <Link
                 to={`/r/${repo}?${new URLSearchParams({ ref: refName, tab: 'commits' }).toString()}`}

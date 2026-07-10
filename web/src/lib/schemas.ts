@@ -101,6 +101,28 @@ export const readmeSchema = z.object({
   content: z.string(),
 })
 
+export const issueStateSchema = z.enum(['open', 'closed'])
+
+export const issueListItemSchema = z.object({
+  id: z.string(),
+  shortId: z.string(),
+  title: z.string(),
+  state: issueStateSchema,
+  author: z.string(),
+  labels: z.array(z.string()),
+  createdAt: z.string(),
+  lastEdited: z.string(),
+  commentCount: z.number(),
+})
+export type IssueListItem = z.infer<typeof issueListItemSchema>
+
+export const issuesSchema = z.object({
+  state: z.string(),
+  open: z.number(),
+  closed: z.number(),
+  issues: z.array(issueListItemSchema),
+})
+
 export const userSchema = z.object({
   authenticated: z.boolean(),
   username: z.string().optional(),
