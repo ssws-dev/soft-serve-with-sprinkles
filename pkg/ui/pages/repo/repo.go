@@ -10,6 +10,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/soft-serve/git"
+	"github.com/charmbracelet/soft-serve/pkg/gitbug"
 	"github.com/charmbracelet/soft-serve/pkg/proto"
 	"github.com/charmbracelet/soft-serve/pkg/ui/common"
 	"github.com/charmbracelet/soft-serve/pkg/ui/components/footer"
@@ -46,6 +47,14 @@ type CopyMsg struct {
 // SwitchTabMsg is a message to switch tabs.
 type SwitchTabMsg common.TabComponent
 
+// IssueCountMsg carries the number of open git-bug issues for a repository.
+// The repo name guards against a slow count landing after the user has
+// already switched to another repository.
+type IssueCountMsg struct {
+	Repo string
+	Open int
+}
+
 // Repo is a view for a git repository.
 type Repo struct {
 	common       common.Common
@@ -63,6 +72,7 @@ type Repo struct {
 	finderFiles  []string
 	search       contentSearch
 	searchOpen   bool
+	openIssues   int
 }
 
 // New returns a new Repo.
@@ -201,11 +211,17 @@ func (r *Repo) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 	case RepoMsg:
 		// Set the state to loading when we get a new repository.
 		r.selectedRepo = msg
+		r.openIssues = 0
 		cmds = append(cmds,
 			r.Init(),
 			// This will set the selected repo in each pane's model.
 			r.updateModels(msg),
+			r.loadIssueCountCmd(),
 		)
+	case IssueCountMsg:
+		if r.selectedRepo != nil && r.selectedRepo.Name() == msg.Repo {
+			r.openIssues = msg.Open
+		}
 	case RefMsg:
 		r.ref = msg
 		r.finderFiles = nil
@@ -333,7 +349,7 @@ func (r *Repo) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 	// Update the status bar on these events
 	// Must come after we've updated the active tab
 	switch msg.(type) {
-	case RepoMsg, RefMsg, tabs.ActiveTabMsg, tea.KeyPressMsg,
+	case IssueCountMsg, RepoMsg, RefMsg, tabs.ActiveTabMsg, tea.KeyPressMsg,
 		tea.MouseClickMsg, tea.MouseWheelMsg, FileItemsMsg, FileContentMsg,
 		FileBlameMsg, selector.ActiveMsg, LogItemsMsg, GoBackMsg, LogDiffMsg,
 		EmptyRepoMsg, StashListMsg, StashPatchMsg, StatsMsg:
@@ -439,8 +455,37 @@ func (r *Repo) setStatusBarInfo() {
 	if r.ref != nil {
 		extra += " " + r.ref.Name().Short()
 	}
+	if r.openIssues > 0 {
+		extra += fmt.Sprintf(" ● %d open", r.openIssues)
+	}
 
 	r.statusbar.SetStatus(key, value, info, extra)
+}
+
+// loadIssueCountCmd counts the repo's open git-bug issues in the background.
+// The count is decorative: any error just means no badge.
+func (r *Repo) loadIssueCountCmd() tea.Cmd {
+	rp := r.selectedRepo
+	return func() tea.Msg {
+		if rp == nil {
+			return nil
+		}
+		gr, err := rp.Open()
+		if err != nil {
+			return nil
+		}
+		issues, err := gitbug.Issues(gr.Path)
+		if err != nil {
+			return nil
+		}
+		open := 0
+		for _, issue := range issues {
+			if issue.State == "open" {
+				open++
+			}
+		}
+		return IssueCountMsg{Repo: rp.Name(), Open: open}
+	}
 }
 
 func (r *Repo) updateTabComponent(c common.TabComponent, msg tea.Msg) tea.Cmd {
