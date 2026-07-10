@@ -699,6 +699,9 @@ Flags:
   -h, --help   help for webhook
 ```
 
+See [CI/CD with Soft Serve](ci.md) for the full webhook payload, signing, the
+SSRF restrictions on webhook URLs, and end-to-end recipes.
+
 ## The Soft Serve TUI
 
 <img src="https://stuff.charm.sh/soft-serve/soft-serve-demo-commit.png" width="750" alt="TUI example showing a diff">
@@ -783,6 +786,10 @@ exit 0
 ```
 
 Now, you should get a message after pushing changes to any repository.
+
+For a deeper guide — global vs per-repo hooks, push-to-deploy and CI-trigger
+examples, webhooks, and how it all fits a homelab — see
+[CI/CD with Soft Serve](ci.md).
 
 ## A note about RSA keys
 
