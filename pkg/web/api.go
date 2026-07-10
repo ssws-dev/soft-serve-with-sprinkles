@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"net/url"
 	"path"
 	"strconv"
 	"strings"
@@ -15,18 +16,23 @@ import (
 	gitb "github.com/charmbracelet/soft-serve/git"
 	"github.com/charmbracelet/soft-serve/pkg/access"
 	"github.com/charmbracelet/soft-serve/pkg/backend"
+	"github.com/charmbracelet/soft-serve/pkg/db"
+	"github.com/charmbracelet/soft-serve/pkg/db/models"
 	"github.com/charmbracelet/soft-serve/pkg/gitbug"
 	"github.com/charmbracelet/soft-serve/pkg/proto"
+	"github.com/charmbracelet/soft-serve/pkg/store"
 	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"github.com/gorilla/mux"
 )
 
-// APIController registers the read-only JSON API consumed by the web UI.
+// APIController registers the JSON API consumed by the web UI.
 //
 // It is mounted before the web UI and git controllers so that /api/v1 paths are
-// never shadowed by the SPA matcher or the greedy git routes. All access is
+// never shadowed by the SPA matcher or the greedy git routes. Reads are
 // anonymous: an endpoint only returns data for a repository that the server's
-// anon-access policy lets an unauthenticated user read.
+// anon-access policy lets an unauthenticated user read (a Bearer access token
+// widens that to the token owner's repos). The one write endpoint — commit
+// statuses — requires a token with write access to the repo.
 func APIController(_ context.Context, r *mux.Router) {
 	s := r.PathPrefix("/api/v1").Subrouter()
 
@@ -39,6 +45,8 @@ func APIController(_ context.Context, r *mux.Router) {
 	s.HandleFunc("/repos", apiListRepos).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/issues/{id:[0-9a-f]+}", apiIssue).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/issues", apiIssues).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/statuses/{sha:[0-9a-fA-F]+}", apiPostStatus).Methods(http.MethodPost)
+	s.HandleFunc("/repos/{repo:.*}/statuses", apiGetStatuses).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/releases", apiReleases).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/archive", apiArchive).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/raw", apiRaw).Methods(http.MethodGet)
@@ -490,6 +498,165 @@ func apiBlob(w http.ResponseWriter, r *http.Request) {
 		resp["content"] = string(content)
 	}
 	apiJSON(w, http.StatusOK, resp)
+}
+
+// --- commit statuses (forge-parity.md § CI/CD v1) ---
+
+var validStatusStates = map[string]bool{
+	"pending": true, "success": true, "failure": true, "error": true,
+}
+
+// statusSeverity orders states for the overall computation:
+// failure > error > pending > success.
+var statusSeverity = map[string]int{
+	"success": 0, "pending": 1, "error": 2, "failure": 3,
+}
+
+// overallState reduces a commit's per-context states to one state, taking
+// the most severe. Empty input yields "".
+func overallState(statuses []models.CommitStatus) string {
+	overall := ""
+	best := -1
+	for _, s := range statuses {
+		if sev := statusSeverity[s.State]; sev > best {
+			best = sev
+			overall = s.State
+		}
+	}
+	return overall
+}
+
+type commitStatusMeta struct {
+	Context     string    `json:"context"`
+	State       string    `json:"state"`
+	Description string    `json:"description"`
+	TargetURL   string    `json:"targetUrl"`
+	CreatedAt   time.Time `json:"createdAt"`
+	UpdatedAt   time.Time `json:"updatedAt"`
+}
+
+// apiGetStatuses returns every context's latest status for a commit plus
+// the computed overall state ("" when no statuses exist).
+func apiGetStatuses(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	sha := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("sha")))
+	if sha == "" {
+		apiError(w, http.StatusBadRequest, "missing sha")
+		return
+	}
+	ctx := r.Context()
+	statuses, err := store.FromContext(ctx).GetCommitStatuses(ctx, db.FromContext(ctx), rp.ID(), sha)
+	if err != nil {
+		log.Error("api: failed to read statuses", "repo", rp.Name(), "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to read statuses")
+		return
+	}
+	out := make([]commitStatusMeta, 0, len(statuses))
+	for _, s := range statuses {
+		out = append(out, commitStatusMeta{
+			Context:     s.Context,
+			State:       s.State,
+			Description: s.Description,
+			TargetURL:   s.TargetURL,
+			CreatedAt:   s.CreatedAt,
+			UpdatedAt:   s.UpdatedAt,
+		})
+	}
+	apiJSON(w, http.StatusOK, map[string]any{
+		"sha":      sha,
+		"overall":  overallState(statuses),
+		"statuses": out,
+	})
+}
+
+// apiPostStatus upserts a commit status — the API's one write endpoint.
+// Requires an access token whose user has write access to the repository.
+func apiPostStatus(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	user, _ := authenticate(r)
+	if user == nil {
+		apiError(w, http.StatusUnauthorized, "authentication required")
+		return
+	}
+	be := backend.FromContext(ctx)
+	name := utils.SanitizeRepo(mux.Vars(r)["repo"])
+	al := be.AccessLevelForUser(ctx, name, user)
+	// Below read access the repo's existence stays hidden, like every
+	// other endpoint; readers get an honest 403.
+	if al < access.ReadOnlyAccess {
+		apiError(w, http.StatusNotFound, "repository not found")
+		return
+	}
+	rp, err := be.Repository(ctx, name)
+	if err != nil {
+		apiError(w, http.StatusNotFound, "repository not found")
+		return
+	}
+	if al < access.ReadWriteAccess {
+		apiError(w, http.StatusForbidden, "write access required")
+		return
+	}
+
+	sha := strings.ToLower(mux.Vars(r)["sha"])
+	if len(sha) != 40 && len(sha) != 64 {
+		apiError(w, http.StatusBadRequest, "sha must be a full 40- or 64-char commit hash")
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	if _, err := gr.CatFileCommit(sha); err != nil {
+		apiError(w, http.StatusUnprocessableEntity, "unknown commit")
+		return
+	}
+
+	var body struct {
+		State       string `json:"state"`
+		Context     string `json:"context"`
+		Description string `json:"description"`
+		TargetURL   string `json:"target_url"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&body); err != nil {
+		apiError(w, http.StatusBadRequest, "invalid JSON body")
+		return
+	}
+	if !validStatusStates[body.State] {
+		apiError(w, http.StatusBadRequest, "state must be pending, success, failure, or error")
+		return
+	}
+	if body.Context == "" {
+		body.Context = "default"
+	}
+	if len(body.Context) > 255 || len(body.Description) > 1024 || len(body.TargetURL) > 2048 {
+		apiError(w, http.StatusBadRequest, "context, description, or target_url too long")
+		return
+	}
+	if body.TargetURL != "" {
+		u, err := url.Parse(body.TargetURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") {
+			apiError(w, http.StatusBadRequest, "target_url must be an http(s) URL")
+			return
+		}
+	}
+
+	err = store.FromContext(ctx).SetCommitStatus(ctx, db.FromContext(ctx),
+		rp.ID(), sha, body.Context, body.State, body.Description, body.TargetURL, user.ID())
+	if err != nil {
+		log.Error("api: failed to set status", "repo", rp.Name(), "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to set status")
+		return
+	}
+	apiJSON(w, http.StatusCreated, map[string]any{
+		"sha":       sha,
+		"context":   body.Context,
+		"state":     body.State,
+		"targetUrl": body.TargetURL,
+		"creator":   user.Username(),
+	})
 }
 
 // releaseMeta is a release derived from a git tag (forge-parity.md §

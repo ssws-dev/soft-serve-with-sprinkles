@@ -1,6 +1,38 @@
 package web
 
-import "testing"
+import (
+	"testing"
+
+	"github.com/charmbracelet/soft-serve/pkg/db/models"
+)
+
+func TestOverallState(t *testing.T) {
+	mk := func(states ...string) []models.CommitStatus {
+		out := make([]models.CommitStatus, len(states))
+		for i, s := range states {
+			out[i] = models.CommitStatus{State: s}
+		}
+		return out
+	}
+	cases := []struct {
+		name string
+		in   []models.CommitStatus
+		want string
+	}{
+		{"empty", nil, ""},
+		{"single success", mk("success"), "success"},
+		{"single pending", mk("pending"), "pending"},
+		{"pending beats success", mk("success", "pending"), "pending"},
+		{"error beats pending", mk("pending", "error", "success"), "error"},
+		{"failure beats everything", mk("success", "failure", "error", "pending"), "failure"},
+		{"all success", mk("success", "success"), "success"},
+	}
+	for _, c := range cases {
+		if got := overallState(c.in); got != c.want {
+			t.Errorf("%s: overallState = %q, want %q", c.name, got, c.want)
+		}
+	}
+}
 
 func TestCleanRel(t *testing.T) {
 	cases := map[string]string{
