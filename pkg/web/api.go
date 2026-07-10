@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"path"
 	"strconv"
@@ -39,6 +40,8 @@ func APIController(_ context.Context, r *mux.Router) {
 	s.HandleFunc("/repos/{repo:.*}/issues/{id:[0-9a-f]+}", apiIssue).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/issues", apiIssues).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/releases", apiReleases).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/archive", apiArchive).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/raw", apiRaw).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/readme", apiReadme).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/tree", apiTree).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/blob", apiBlob).Methods(http.MethodGet)
@@ -544,6 +547,116 @@ func apiReleases(w http.ResponseWriter, r *http.Request) {
 		"total":    total,
 		"releases": out,
 	})
+}
+
+// filenameSafe reduces a ref or repo name to characters safe inside a
+// Content-Disposition filename.
+func filenameSafe(s string) string {
+	return strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9',
+			r == '.', r == '_', r == '-':
+			return r
+		default:
+			return '-'
+		}
+	}, s)
+}
+
+// apiArchive streams a `git archive` of the requested ref ("Download
+// source"), honoring the same visibility rules as every other endpoint.
+func apiArchive(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	format := r.URL.Query().Get("format")
+	if format == "" {
+		format = "tar.gz"
+	}
+	contentType, formatOK := gitb.ArchiveFormats[format]
+	if !formatOK {
+		apiError(w, http.StatusBadRequest, "format must be tar.gz or zip")
+		return
+	}
+	ref, ok := resolveRefParam(w, gr, r)
+	if !ok {
+		return
+	}
+	name := filenameSafe(path.Base(rp.Name())) + "-" + filenameSafe(ref.Name().Short())
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`.`+format+`"`)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	// The ref is resolved to a SHA before the first byte is written; from
+	// here on, failures can only be logged, not turned into an error status.
+	if err := gr.WriteArchive(w, format, ref.ID); err != nil {
+		log.Error("api: archive failed", "repo", rp.Name(), "ref", ref.ID, "err", err)
+	}
+}
+
+// rawImageTypes are the only sniff-free content types raw serving hands to
+// browsers; anything else is text/plain or a download. Notably absent: SVG,
+// which can carry scripts.
+var rawImageTypes = map[string]string{
+	".png":  "image/png",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+	".gif":  "image/gif",
+	".webp": "image/webp",
+}
+
+// apiRaw streams a file's bytes directly (curl a script, hotlink a README
+// image). It never serves text/html — raw content must not become a stored
+// XSS vector.
+func apiRaw(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	ref, ok := resolveRefParam(w, gr, r)
+	if !ok {
+		return
+	}
+	p := cleanRel(r.URL.Query().Get("path"))
+	if p == "" {
+		apiError(w, http.StatusBadRequest, "missing path")
+		return
+	}
+	tree, err := gr.Tree(ref)
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to read tree")
+		return
+	}
+	entry, err := tree.TreeEntry(p)
+	if err != nil {
+		apiError(w, http.StatusNotFound, "file not found")
+		return
+	}
+	if entry.IsTree() {
+		apiError(w, http.StatusBadRequest, "path is a directory")
+		return
+	}
+	file := entry.File()
+	contentType := "text/plain; charset=utf-8"
+	if t, ok := rawImageTypes[strings.ToLower(path.Ext(p))]; ok {
+		contentType = t
+	} else if bin, _ := file.IsBinary(); bin {
+		contentType = "application/octet-stream"
+	}
+	w.Header().Set("Content-Type", contentType)
+	w.Header().Set("Content-Length", strconv.FormatInt(entry.Size(), 10))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if err := file.Pipeline(w, io.Discard); err != nil {
+		log.Error("api: raw stream failed", "repo", rp.Name(), "path", p, "err", err)
+	}
 }
 
 // issueListItem is the list view of a git-bug issue — the thread endpoint
