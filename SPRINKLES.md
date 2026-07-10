@@ -220,8 +220,16 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
 - [x] **Phase 3** — Web auth via Soft Serve access tokens (`Authorization: token …` → `UserByAccessToken`); private repos appear when signed in. Also shipped: nested-folder navigation, global search, vim keyboard nav, favorites, and syntax highlighting.
 - [x] **Phase 4** — TUI sprinkles: a **fuzzy file finder** (`ctrl+p`, `git ls-tree -r` + `sahilm/fuzzy`) and **in-repo content search** (`/`, live `git grep -I -i -F`) — both modal pickers over the repo that open the hit in the file viewer; content search scrolls to the matching line. Plus a **Stats tab**: language breakdown (`git ls-tree -r -l` + chroma lexers) and a 12-week commit-activity sparkline with author/commit counts (`git/stats.go`); and an **Activity** tab on the repo-list page showing each repo's latest commit, newest first; plus `y`/`Y` keybinds to copy a repo's SSH/HTTP clone command to the clipboard (OSC52). (Diff viewer, file/diff syntax highlighting, and blame already exist upstream.)
 - [ ] **Phase 5** *(optional)* — Web write actions (create repo, edit description, settings).
-- [ ] **Phases 6+** — Forge parity: releases-from-tags, archive downloads, commit statuses, an
-  act-based CI runner sidecar, and (maybe) git-bug-backed issues. Full plan: [forge-parity.md](forge-parity.md).
+- [x] **Phase 6** — Forge parity, round one (full plan: [forge-parity.md](forge-parity.md)):
+  **git-bug issues** read-only in web + TUI (`pkg/gitbug`, Issues tab, thread view, open-count
+  badge); **releases from annotated tags** (Releases tab + `tar.gz`/`zip` archive and raw-file
+  endpoints); **commit statuses** (first DB migration, GitHub-shaped write API, ✓/✗/● glyphs in
+  web log/commit views and TUI log/activity); **CI via act** — the validated zero-code hook
+  recipe ([ci.md](ci.md), `scripts/run-act.sh`) and the **`sprinkle-runner` sidecar daemon**
+  (`cmd/sprinkle-runner`: queue, HMAC webhook + hook trigger, run log pages, automatic status
+  reporting).
+- [ ] **Phases 7+** — Forge parity, remainder: release artifact upload/download, a compare view
+  between refs, and (parked) PR-workflow exploration. See [forge-parity.md](forge-parity.md).
 
 ---
 

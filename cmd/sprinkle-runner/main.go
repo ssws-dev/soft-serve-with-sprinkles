@@ -73,6 +73,9 @@ func main() {
 		actBin        = flag.String("act", envOr("SPRINKLE_ACT", "act"), "act binary")
 		actImage      = flag.String("act-image", envOr("SPRINKLE_ACT_IMAGE", "ghcr.io/catthehacker/ubuntu:act-latest"), "runner image for ubuntu-latest")
 		actFlags      = flag.String("act-flags", envOr("SPRINKLE_ACT_FLAGS", ""), "extra act flags, space-separated (e.g. --pull=false)")
+		apiURL        = flag.String("api-url", envOr("SPRINKLE_API_URL", ""), "Soft Serve base URL for commit-status reporting (empty disables)")
+		statusToken   = flag.String("status-token", envOr("SPRINKLE_STATUS_TOKEN", ""), "write-access token for statuses (defaults to -clone-token)")
+		publicURL     = flag.String("public-url", envOr("SPRINKLE_PUBLIC_URL", ""), "this runner's reachable base URL, used as status target_url")
 	)
 	flag.Parse()
 
@@ -108,13 +111,31 @@ func main() {
 		ExtraFlags: strings.Fields(*actFlags),
 		TmpDir:     filepath.Join(*workdir, "tmp"),
 	}
+	var reporter runner.Reporter = runner.NopReporter{}
+	if *apiURL != "" {
+		token := *statusToken
+		if token == "" {
+			token = *cloneToken
+		}
+		if token == "" {
+			logger.Error("-api-url set but no -status-token or -clone-token to authenticate with")
+			os.Exit(2)
+		}
+		reporter = &runner.StatusReporter{
+			APIURL:    *apiURL,
+			Token:     token,
+			PublicURL: *publicURL,
+			Logger:    logger,
+		}
+	}
+
 	run := runner.New(runner.Config{
 		Workdir:     *workdir,
 		Concurrency: *concurrency,
 		QueueSize:   *queueSize,
 		KeepRuns:    *keepRuns,
 		Allowlist:   allowlist,
-	}, exec, runner.NopReporter{}, logger)
+	}, exec, reporter, logger)
 
 	srv := &runner.Server{
 		Runner:        run,

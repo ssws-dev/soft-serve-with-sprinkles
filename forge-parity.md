@@ -121,21 +121,21 @@ any external system report in (act glue, a Jenkins job, a human with curl):
 This endpoint is deliberately compatible in *shape* with GitHub's commit-status API so existing
 CI tooling patterns translate directly.
 
-### v2 — the runner sidecar (`cmd/sprinkle-runner`, or its own repo)
+### v2 — the runner sidecar (`cmd/sprinkle-runner`) — ✅ shipped
 
-A small Go daemon that closes the loop:
+A small Go daemon that closes the loop, exactly as planned:
 
-1. Receives a trigger — Soft Serve webhook (through a public front door, per the SSRF wall in
-   ci.md) **or** a direct POST from the post-receive hook (internal, simplest).
-2. `POST … pending` → shallow-fetch the repo at the SHA → `act` with the mapped event
-   (`push` / `tag`) → capture logs + exit code.
-3. `POST … success|failure` with `target_url` pointing at its own tiny log page (keep last N runs
-   on disk).
+1. Receives a trigger — `POST /trigger` from the post-receive hook (internal, simplest) **or** a
+   Soft Serve webhook to `/webhook` with HMAC verification (through a public front door, per the
+   SSRF wall in ci.md).
+2. `POST … pending` → shallow-fetch the repo at the SHA (access token as the basic-auth user) →
+   `act push` with a faithful synthetic event → capture combined log + exit code.
+3. `POST … success|failure|error` with `target_url` pointing at its own log page (`GET /runs`,
+   `GET /runs/{id}`; last N runs kept on disk).
 
-Config: Soft Serve URL + token, workdir, concurrency, per-repo allowlist. It's ~a few hundred
-lines of glue — the pipeline semantics all live in act.
-
-Sequencing note: v1 (statuses) ships before v2 and is useful alone; v0 needs nothing at all.
+Bounded queue, configurable concurrency, per-repo allowlist; ~600 lines of glue — the pipeline
+semantics all live in act. Setup and caveats (no auth on log pages; bind internal) in
+[ci.md](ci.md) § sprinkle-runner.
 
 ---
 

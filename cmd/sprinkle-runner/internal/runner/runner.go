@@ -69,17 +69,16 @@ type Executor interface {
 }
 
 // Reporter receives run state transitions (pending, then one of
-// success/failure/error). The statuses-API reporter lands in a follow-up;
-// NopReporter keeps the seam open until then.
+// success/failure/error). runID identifies the run's page under /runs/.
 type Reporter interface {
-	Report(ctx context.Context, job Job, state, description string)
+	Report(ctx context.Context, job Job, runID, state, description string)
 }
 
 // NopReporter discards all reports.
 type NopReporter struct{}
 
 // Report implements Reporter.
-func (NopReporter) Report(context.Context, Job, string, string) {}
+func (NopReporter) Report(context.Context, Job, string, string, string) {}
 
 // Result is the persisted outcome of one run (result.json in the run dir).
 type Result struct {
@@ -212,8 +211,9 @@ func (r *Runner) runOne(ctx context.Context, job Job) {
 	r.mu.Unlock()
 
 	started := time.Now()
-	dir := filepath.Join(r.cfg.Workdir, "runs", repoDir(job.Repo),
-		fmt.Sprintf("%s-%s-%04d", started.UTC().Format("20060102-150405"), job.SHA[:8], seq))
+	runID := fmt.Sprintf("%s/%s-%s-%04d", repoDir(job.Repo),
+		started.UTC().Format("20060102-150405"), job.SHA[:8], seq)
+	dir := filepath.Join(r.cfg.Workdir, "runs", filepath.FromSlash(runID))
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		r.logger.Error("create run dir", "dir", dir, "err", err)
 		return
@@ -226,7 +226,7 @@ func (r *Runner) runOne(ctx context.Context, job Job) {
 	defer logf.Close() //nolint:errcheck
 
 	r.logger.Info("run started", "repo", job.Repo, "ref", job.Ref, "sha", job.SHA[:8], "dir", dir)
-	r.reporter.Report(ctx, job, "pending", "act: workflows running")
+	r.reporter.Report(ctx, job, runID, "pending", "act: workflows running")
 
 	code, execErr := r.exec.Execute(ctx, job, logf)
 	res := Result{
@@ -257,13 +257,74 @@ func (r *Runner) runOne(ctx context.Context, job Job) {
 		"failure": "act: workflows failed",
 		"error":   "act: run error",
 	}[res.State]
-	r.reporter.Report(ctx, job, res.State, desc)
+	r.reporter.Report(ctx, job, runID, res.State, desc)
 	r.logger.Info("run finished", "repo", job.Repo, "sha", job.SHA[:8],
 		"state", res.State, "exit", code, "took", res.FinishedAt.Sub(started).Round(time.Millisecond))
 
 	if err := r.prune(job.Repo); err != nil {
 		r.logger.Error("prune runs", "repo", job.Repo, "err", err)
 	}
+}
+
+// RunInfo is one persisted run for the /runs listing.
+type RunInfo struct {
+	ID string
+	Result
+}
+
+// LogPath resolves a runID (as issued to Reporter and listed by ListRuns) to
+// its log file, refusing IDs that would escape the runs directory.
+func (r *Runner) LogPath(runID string) (string, bool) {
+	parts := strings.Split(runID, "/")
+	if len(parts) != 2 || !runSegmentRe.MatchString(parts[0]) || !runSegmentRe.MatchString(parts[1]) {
+		return "", false
+	}
+	p := filepath.Join(r.cfg.Workdir, "runs", parts[0], parts[1], "log.txt")
+	if _, err := os.Stat(p); err != nil {
+		return "", false
+	}
+	return p, true
+}
+
+var runSegmentRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
+
+// ListRuns returns up to limit completed runs, newest first. Runs still in
+// flight have no result.json yet and are skipped.
+func (r *Runner) ListRuns(limit int) []RunInfo {
+	base := filepath.Join(r.cfg.Workdir, "runs")
+	repos, err := os.ReadDir(base)
+	if err != nil {
+		return nil
+	}
+	var runs []RunInfo
+	for _, repo := range repos {
+		if !repo.IsDir() {
+			continue
+		}
+		entries, err := os.ReadDir(filepath.Join(base, repo.Name()))
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(base, repo.Name(), e.Name(), "result.json"))
+			if err != nil {
+				continue
+			}
+			var res Result
+			if err := json.Unmarshal(data, &res); err != nil {
+				continue
+			}
+			runs = append(runs, RunInfo{ID: repo.Name() + "/" + e.Name(), Result: res})
+		}
+	}
+	sort.Slice(runs, func(i, j int) bool { return runs[i].StartedAt.After(runs[j].StartedAt) })
+	if limit > 0 && len(runs) > limit {
+		runs = runs[:limit]
+	}
+	return runs
 }
 
 // prune keeps the newest KeepRuns run dirs for a repo and removes the rest.

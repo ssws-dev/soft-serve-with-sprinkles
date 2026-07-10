@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -336,6 +337,123 @@ func TestWebhookIgnoresNonPushAndDeletions(t *testing.T) {
 	defer fake.mu.Unlock()
 	if len(fake.executed) != 0 {
 		t.Errorf("ignored deliveries caused %d run(s)", len(fake.executed))
+	}
+}
+
+type statusPost struct {
+	Path  string
+	Auth  string
+	State string `json:"state"`
+	Ctx   string `json:"context"`
+	Desc  string `json:"description"`
+	URL   string `json:"target_url"`
+}
+
+func TestStatusReporterSequence(t *testing.T) {
+	var mu sync.Mutex
+	var posts []statusPost
+	stub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p statusPost
+		if err := json.NewDecoder(r.Body).Decode(&p); err != nil {
+			t.Errorf("bad status body: %v", err)
+		}
+		p.Path = r.URL.Path
+		p.Auth = r.Header.Get("Authorization")
+		mu.Lock()
+		posts = append(posts, p)
+		mu.Unlock()
+		w.WriteHeader(http.StatusCreated)
+	}))
+	defer stub.Close()
+
+	fake := &fakeExecutor{}
+	workdir := t.TempDir()
+	r := New(Config{Concurrency: 1, Workdir: workdir}, fake,
+		&StatusReporter{APIURL: stub.URL, Token: "ss_tok", PublicURL: "http://runner:8977"}, nil)
+	r.Start(context.Background())
+	defer r.Close()
+
+	if err := r.Enqueue(Job{Repo: "owner/repo", Ref: "refs/heads/main", SHA: testSHA}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "both statuses posted", func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(posts) == 2
+	})
+
+	mu.Lock()
+	defer mu.Unlock()
+	wantPath := "/api/v1/repos/owner/repo/statuses/" + testSHA
+	for i, want := range []string{"pending", "success"} {
+		p := posts[i]
+		if p.State != want || p.Path != wantPath || p.Auth != "token ss_tok" || p.Ctx != StatusContext {
+			t.Errorf("post %d = %+v, want state %s at %s", i, p, want, wantPath)
+		}
+		if !strings.HasPrefix(p.URL, "http://runner:8977/runs/owner__repo/") {
+			t.Errorf("post %d target_url = %q", i, p.URL)
+		}
+	}
+	// target_url must resolve to this run's log through the runner itself
+	if _, ok := r.LogPath(strings.TrimPrefix(posts[1].URL, "http://runner:8977/runs/")); !ok {
+		t.Errorf("target_url %q does not resolve to a log", posts[1].URL)
+	}
+}
+
+func TestStatusReporterFailureIsNonFatal(t *testing.T) {
+	fake := &fakeExecutor{}
+	workdir := t.TempDir()
+	// Point at a port nothing listens on: reports fail, runs must not.
+	r := New(Config{Concurrency: 1, Workdir: workdir}, fake,
+		&StatusReporter{APIURL: "http://127.0.0.1:1", Token: "t"}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	r.Start(context.Background())
+	defer r.Close()
+
+	if err := r.Enqueue(Job{Repo: "a/b", Ref: "refs/heads/main", SHA: testSHA}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "run completed despite report failures", func() bool {
+		runs := r.ListRuns(1)
+		return len(runs) == 1 && runs[0].State == "success"
+	})
+}
+
+func TestRunLogPages(t *testing.T) {
+	srv, _ := newTestServer(t, "sesame", "", nil)
+
+	body := fmt.Sprintf(`{"repo":"owner/repo","ref":"refs/heads/main","sha":"%s"}`, testSHA)
+	if w := postTrigger(srv, "sesame", body); w.Code != http.StatusAccepted {
+		t.Fatalf("trigger: %d", w.Code)
+	}
+	waitFor(t, "run listed", func() bool { return len(srv.Runner.ListRuns(10)) == 1 })
+
+	get := func(path string) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		srv.Handler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, nil))
+		return w
+	}
+
+	list := get("/runs")
+	if list.Code != http.StatusOK ||
+		!strings.Contains(list.Body.String(), "owner/repo") ||
+		!strings.Contains(list.Body.String(), testSHA[:8]) {
+		t.Errorf("/runs = %d: %.200s", list.Code, list.Body)
+	}
+
+	runID := srv.Runner.ListRuns(1)[0].ID
+	logPage := get("/runs/" + runID)
+	if logPage.Code != http.StatusOK || !strings.Contains(logPage.Body.String(), "fake run of owner/repo") {
+		t.Errorf("/runs/%s = %d: %.200s", runID, logPage.Code, logPage.Body)
+	}
+
+	if w := get("/runs/owner__repo/nope"); w.Code != http.StatusNotFound {
+		t.Errorf("missing run: got %d, want 404", w.Code)
+	}
+	if _, ok := srv.Runner.LogPath("../../etc/passwd"); ok {
+		t.Error("traversal runID resolved")
+	}
+	if _, ok := srv.Runner.LogPath("../.."); ok {
+		t.Error("dotdot runID resolved")
 	}
 }
 

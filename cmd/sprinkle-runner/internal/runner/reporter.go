@@ -1,0 +1,79 @@
+package runner
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+)
+
+// StatusContext is the commit-status context sprinkle-runner reports under.
+const StatusContext = "sprinkle-runner"
+
+// StatusReporter posts run states to Soft Serve's commit-statuses API
+// (POST /api/v1/repos/{repo}/statuses/{sha}). Reporting is best-effort by
+// contract: failures are logged and never fail the run.
+type StatusReporter struct {
+	// APIURL is the Soft Serve base URL, e.g. "http://localhost:23232".
+	APIURL string
+	// Token is an access token with write access to the repos being built.
+	Token string
+	// PublicURL, when set, is the runner's own externally reachable base URL;
+	// statuses then carry target_url = PublicURL/runs/{runID}.
+	PublicURL string
+	Client    *http.Client
+	Logger    *slog.Logger
+}
+
+// Report implements Reporter.
+func (s *StatusReporter) Report(ctx context.Context, job Job, runID, state, description string) {
+	logger := s.Logger
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	payload := map[string]string{
+		"state":       state,
+		"context":     StatusContext,
+		"description": description,
+	}
+	if s.PublicURL != "" {
+		payload["target_url"] = strings.TrimRight(s.PublicURL, "/") + "/runs/" + runID
+	}
+	body, err := json.Marshal(payload)
+	if err != nil {
+		logger.Error("status report: marshal", "err", err)
+		return
+	}
+
+	url := fmt.Sprintf("%s/api/v1/repos/%s/statuses/%s",
+		strings.TrimRight(s.APIURL, "/"), job.Repo, job.SHA)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
+	if err != nil {
+		logger.Error("status report: build request", "err", err)
+		return
+	}
+	req.Header.Set("Authorization", "token "+s.Token)
+	req.Header.Set("Content-Type", "application/json")
+
+	client := s.Client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		logger.Error("status report failed", "repo", job.Repo, "sha", job.SHA[:8], "state", state, "err", err)
+		return
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	if resp.StatusCode >= 300 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
+		logger.Error("status report rejected", "repo", job.Repo, "sha", job.SHA[:8],
+			"state", state, "code", resp.StatusCode, "body", strings.TrimSpace(string(msg)))
+	}
+}

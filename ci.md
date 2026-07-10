@@ -383,11 +383,48 @@ SOFT_SERVE_TOKEN=ss_...                   # ssh -p 23231 <host> token create ci
   **Docker access** (docker group) and, if it's a system user, **`loginctl
   enable-linger <user>`** so a user manager exists for `systemd-run --user`.
 
-What v0 still doesn't give you: logs live in the journal, not the web UI;
-concurrent pushes aren't queued (each gets its own unit); `services:`, GitHub
-caches, and some `github.*` context values work only partially under act. The
-planned `sprinkle-runner` daemon ([forge-parity.md](forge-parity.md) § CI/CD v2)
-adds log pages and queueing on this same skeleton.
+What the hook recipe doesn't give you: logs live in the journal, not a page you
+can link; concurrent pushes aren't queued (each gets its own unit); `services:`,
+GitHub caches, and some `github.*` context values work only partially under act.
+The first two are what the daemon below adds.
+
+### Level up: the `sprinkle-runner` daemon
+
+`cmd/sprinkle-runner` is the same skeleton as a standalone daemon, for when you
+outgrow the hook: a bounded queue with configurable concurrency, run history
+(`GET /runs`, per-run log pages), and commit statuses reported automatically
+(context `sprinkle-runner`, `target_url` pointing at the run's log — so the ✓/✗
+glyph on a commit clicks through to why). `go build ./cmd/sprinkle-runner`, then:
+
+```bash
+sprinkle-runner \
+  -clone-url 'http://localhost:23232/{repo}.git' \
+  -clone-token "$(ssh -p 23231 <host> token create runner)" \
+  -api-url    http://localhost:23232 \
+  -public-url http://runner.internal:8977 \
+  -trigger-secret "$(openssl rand -hex 32)" \
+  -act-flags '--pull=false'
+```
+
+Every flag has a `SPRINKLE_*` env fallback; `-allow repo1,repo2` restricts which
+repos build; `-concurrency`/`-queue`/`-keep` tune the pool and run retention.
+Trigger it from the same global hook, minus the systemd-run:
+
+```bash
+curl -fsS -X POST http://localhost:8977/trigger \
+  -H "X-Runner-Secret: $SECRET" -H 'Content-Type: application/json' \
+  -d "{\"repo\":\"$SOFT_SERVE_REPO_NAME\",\"ref\":\"$ref\",\"sha\":\"$new\"}"
+```
+
+Or, when the runner lives off-box behind a public front door, register a Soft
+Serve **webhook** against its `/webhook` endpoint (`-webhook-secret`, HMAC
+verified per the format above — and remember the SSRF wall: the webhook URL must
+resolve public).
+
+> ⚠️ The `/runs` log pages have **no auth** in this version — network placement
+> is the control. Bind `-listen` to an internal interface; don't put the
+> listener itself behind the public front door unless your workflow logs are
+> fit for the public.
 
 ---
 

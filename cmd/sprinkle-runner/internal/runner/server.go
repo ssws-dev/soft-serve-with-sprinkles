@@ -7,20 +7,28 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"html"
 	"io"
 	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 )
 
 // TriggerSecretHeader carries the shared secret on POST /trigger.
 const TriggerSecretHeader = "X-Runner-Secret"
 
-// Server exposes the two trigger paths over HTTP:
+// Server exposes the trigger paths and run-log pages over HTTP:
 //
-//	POST /trigger  {repo, ref, sha} — shared-secret header, for post-receive hooks
-//	POST /webhook  Soft Serve push payload — X-SoftServe-Signature HMAC
+//	POST /trigger          {repo, ref, sha} — shared-secret header, for post-receive hooks
+//	POST /webhook          Soft Serve push payload — X-SoftServe-Signature HMAC
+//	GET  /runs             recent runs (HTML)
+//	GET  /runs/{repo}/{run} one run's log (text/plain)
 //	GET  /healthz
+//
+// The /runs pages carry no auth of their own — v1 relies on network
+// placement (bind the listener to an internal interface).
 type Server struct {
 	Runner *Runner
 	// TriggerSecret guards /trigger; empty disables the path.
@@ -35,6 +43,8 @@ func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /trigger", s.handleTrigger)
 	mux.HandleFunc("POST /webhook", s.handleWebhook)
+	mux.HandleFunc("GET /runs", s.handleRunList)
+	mux.HandleFunc("GET /runs/{repo}/{run}", s.handleRunLog)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		io.WriteString(w, "ok\n") //nolint:errcheck
@@ -105,6 +115,46 @@ func (s *Server) handleTrigger(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.enqueue(w, job, false)
+}
+
+func (s *Server) handleRunList(w http.ResponseWriter, _ *http.Request) {
+	runs := s.Runner.ListRuns(100)
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	var b strings.Builder
+	b.WriteString(`<!doctype html><title>sprinkle-runner</title>` +
+		`<style>body{font:14px/1.5 monospace;margin:2rem;background:#111;color:#ddd}` +
+		`a{color:#8cf}th{text-align:left;padding-right:1.5rem}td{padding-right:1.5rem}` +
+		`.success{color:#5f5}.failure{color:#f55}.error{color:#fa0}</style>` +
+		`<h1>sprinkle-runner</h1>`)
+	if len(runs) == 0 {
+		b.WriteString(`<p>no runs yet</p>`)
+	} else {
+		b.WriteString(`<table><tr><th>when</th><th>repo</th><th>ref</th><th>sha</th><th>state</th><th>took</th></tr>`)
+		for _, run := range runs {
+			took := run.FinishedAt.Sub(run.StartedAt).Round(10 * time.Millisecond)
+			fmt.Fprintf(&b,
+				`<tr><td>%s</td><td>%s</td><td>%s</td><td><a href="/runs/%s">%s</a></td><td class=%q>%s</td><td>%s</td></tr>`,
+				html.EscapeString(run.StartedAt.Format("2006-01-02 15:04:05")),
+				html.EscapeString(run.Repo),
+				html.EscapeString(strings.TrimPrefix(run.Ref, "refs/heads/")),
+				html.EscapeString(run.ID),
+				run.SHA[:8],
+				run.State, run.State, took)
+		}
+		b.WriteString(`</table>`)
+	}
+	io.WriteString(w, b.String()) //nolint:errcheck
+}
+
+func (s *Server) handleRunLog(w http.ResponseWriter, r *http.Request) {
+	runID := r.PathValue("repo") + "/" + r.PathValue("run")
+	path, ok := s.Runner.LogPath(runID)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	http.ServeFile(w, r, path)
 }
 
 func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
