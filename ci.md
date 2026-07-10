@@ -13,9 +13,10 @@ This Soft Serve ships two native trigger mechanisms, plus a mirror escape hatch:
 | **Webhooks** | Out from the server, async HTTP POST | **Public** endpoints only (SSRF-blocked from private IPs — see below) | External CI that accepts a generic webhook (Jenkins, Buildbot, a custom receiver). ⚠️ Woodpecker/Drone do *not* — they require forge integration for OAuth. |
 | **Mirror out** | A hook that `git push`es elsewhere | A forge with its own CI (GitHub/GitLab) | Borrowing the GitHub Actions / GitLab CI ecosystem |
 
-> **No status comes back.** Soft Serve does not display build status, checks, or
-> pipeline results. Whatever you trigger reports success/failure in *its own* UI,
-> not here. The web UI in this fork is read-only.
+> **Getting status back:** this fork displays commit statuses (✓/✗/● on commits
+> in the web UI and TUI). Whatever you trigger can report its verdict with
+> `POST /api/v1/repos/{repo}/statuses/{sha}` (any write-access token) — the act
+> recipe below does it out of the box. Upstream Soft Serve has no such loop.
 
 ---
 
@@ -306,16 +307,99 @@ git push --mirror "git@github.com:owner/${SOFT_SERVE_REPO_NAME##*/}.git" || \
 
 ---
 
+## The act recipe — real pipelines on Option A (verified)
+
+The sweet spot between "just a deploy hook" and "adopt a whole CI product":
+[nektos/act](https://github.com/nektos/act) executes a repo's ordinary
+`.github/workflows/*.yml` in Docker. Wrapped in a global `post-receive` hook it
+gives every repo on the server real pipelines — and with this fork's commit
+statuses API, verdicts land back on the commit as ✓/✗ glyphs in the web UI and
+TUI. Repos stay portable: push the same repo to GitHub and the workflows run
+there unchanged.
+
+Verified end-to-end 2026-07-10 (act 0.2.89, Docker 29.5.3): push → hook →
+transient systemd unit → act → status upsert on the commit. A trivial two-step
+workflow completes in **~0.7s** wall with a pre-pulled runner image
+(`--pull=false`); act's default image-pull check added ~9s on top.
+
+### The pieces
+
+**1. The runner script** — [`scripts/run-act.sh`](scripts/run-act.sh), installed
+to `/usr/local/bin/run-act`. Clones the pushed repo at the SHA into a temp dir,
+skips repos that have no workflows, runs `act push`, and reports a `pending` →
+`success|failure` commit status (context `act`) when a token is configured.
+
+**2. The global hook** — `$SOFT_SERVE_DATA_PATH/hooks/post-receive` (`chmod +x`):
+
+```bash
+#!/usr/bin/env bash
+set -euo pipefail
+# reach the user manager even when running as a system/lingering user
+export XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}"
+
+while read -r old new ref; do
+  [ "$new" = "0000000000000000000000000000000000000000" ] && continue  # ref deletion
+  systemd-run --user --collect \
+    --unit "ci-${SOFT_SERVE_REPO_NAME//\//-}-${new:0:8}-${RANDOM}" \
+    --setenv SOFT_SERVE_DATA_PATH="${SOFT_SERVE_DATA_PATH}" \
+    /usr/local/bin/run-act "$SOFT_SERVE_REPO_NAME" "$ref" "$new"
+done
+```
+
+The `systemd-run` handoff matters: the hook returns to the pusher instantly, the
+job gets its own journal and lifecycle, and the transient unit's clean
+environment keeps git's hook variables (`GIT_DIR`, quarantine paths) from
+breaking the clone inside `run-act`. The pusher sees
+`remote: Running as unit: ci-…` as a receipt.
+
+**3. Site config** — `$SOFT_SERVE_DATA_PATH/ci.env` (`chmod 600` — it holds a
+token). Optional; without it act still runs, just with defaults and no status
+reporting:
+
+```bash
+ACT_IMAGE=catthehacker/ubuntu:act-22.04   # or ghcr.io/catthehacker/ubuntu:act-latest
+ACT_FLAGS=--pull=false                    # skip the ~9s pull check; pre-pull the image
+SOFT_SERVE_API_URL=http://localhost:23232 # loopback HTTP — hooks have no SSRF wall
+SOFT_SERVE_TOKEN=ss_...                   # ssh -p 23231 <host> token create ci
+```
+
+### Field notes (the flags that matter)
+
+- **Always pass `-P ubuntu-latest=<image>`** (run-act.sh does). With no
+  `~/.config/act/actrc`, act's first run wants an interactive image-size prompt,
+  which hangs a headless unit.
+- **`--pull=false`** once the runner image is pulled: our trivial workflow went
+  from ~10s to ~0.7s, and it stops every push from hitting Docker Hub.
+- **`-e event.json`** with `{"ref": …, "after": …}` makes `github.ref` /
+  `github.sha` faithful inside the job (otherwise act guesses from the
+  detached-HEAD clone).
+- **`--env GITHUB_REPOSITORY=<repo>`** — act otherwise derives it from the
+  clone's origin, leaking a server filesystem path like
+  `/var/lib/soft-serve/repos/foo.git` into the job.
+- **`--collect` garbage-collects finished units, including failed ones** —
+  `journalctl --user -u 'ci-*'` is the run history, not `systemctl --failed`.
+  Drop `--collect` if you want failed units to linger for inspection.
+- The whole thing runs as whatever user Soft Serve runs as: that user needs
+  **Docker access** (docker group) and, if it's a system user, **`loginctl
+  enable-linger <user>`** so a user manager exists for `systemd-run --user`.
+
+What v0 still doesn't give you: logs live in the journal, not the web UI;
+concurrent pushes aren't queued (each gets its own unit); `services:`, GitHub
+caches, and some `github.*` context values work only partially under act. The
+planned `sprinkle-runner` daemon ([forge-parity.md](forge-parity.md) § CI/CD v2)
+adds log pages and queueing on this same skeleton.
+
+---
+
 ## Recipes at a glance
 
 1. **Push-to-deploy, same box** → `post-receive.d/` checkout + restart. No
    network, no external service.
-2. **Real pipelines, self-hosted** → wrap **[nektos/act](https://github.com/nektos/act)**
-   with a small receiver (see [forge-parity.md](forge-parity.md) § CI/CD): a hook or
-   webhook triggers it, act runs the repo's `.github/workflows/` in Docker. (Woodpecker
-   is *not* an option here — it [requires forge integration for
-   OAuth](https://github.com/woodpecker-ci/woodpecker/discussions/3591) and can't be
-   driven by a generic webhook; same for Drone and Gitea's `act_runner`.)
+2. **Real pipelines, self-hosted** → the **verified act recipe above**: global
+   hook + [`scripts/run-act.sh`](scripts/run-act.sh), verdicts landing on commits
+   via the statuses API. (Woodpecker is *not* an option here — it [requires forge
+   integration for OAuth](https://github.com/woodpecker-ci/woodpecker/discussions/3591)
+   and can't be driven by a generic webhook; same for Drone and Gitea's `act_runner`.)
 3. **Borrow GitHub Actions** → `post-receive.d/` mirror push to GitHub; pipelines
    run there. Or trigger Actions directly via a `repository_dispatch` webhook to
    the GitHub API (a public endpoint, so SSRF-safe).
@@ -324,11 +408,15 @@ git push --mirror "git@github.com:owner/${SOFT_SERVE_REPO_NAME##*/}.git" || \
 
 ## What Soft Serve does *not* give you
 
-- No in-repo pipeline config, no runner, no job scheduler — bring your own.
-- No build-status reporting back into Soft Serve's UI (TUI or web).
+- No in-repo pipeline config, no runner, no job scheduler — bring your own
+  (the act recipe above is exactly that).
+- Build-status reporting *does* exist in this fork (statuses API + glyphs), but
+  there's no log storage or run pages yet — logs stay wherever the runner puts
+  them (the journal, for the act recipe).
 - No PR/merge-request workflow, so no "CI must pass to merge" gate. The closest
   primitive is a per-repo `pre-receive.d/` hook that rejects a push if a check
   fails (global hooks can't block — their exit code is ignored).
 
-For most self-hosters the sweet spot is **Option A for deploys** and **Option B
-(through a public front door) for anything that needs a real pipeline.**
+For most self-hosters the sweet spot is **Option A for deploys** and **the act
+recipe for real pipelines** (Option B through a public front door only if the
+runner must live off-box).

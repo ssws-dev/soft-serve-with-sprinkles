@@ -93,25 +93,18 @@ context values) work partially; runner images differ from GitHub's unless you pu
 | **adnanh/webhook** | ◑ Great *glue* (HTTP → shell), no pipeline semantics. Useful in v0 below. |
 | **Jenkins / Buildbot / Concourse** | ❌ Against the spirit. |
 
-### v0 — zero new Soft Serve code (a recipe, today)
+### v0 — zero new Soft Serve code — ✅ validated 2026-07-10
 
 Global `post-receive` hook (fire-and-forget, full network access, no SSRF wall) hands off to a
-transient unit so the hook returns instantly:
+transient `systemd-run` unit so the hook returns instantly; the unit runs
+[`scripts/run-act.sh`](scripts/run-act.sh), which clones the pushed SHA to a temp dir, runs
+`act push`, and reports the verdict through the v1 statuses API below. Verified end-to-end on a
+live instance (act 0.2.89): success and failure runs both observable in `journalctl --user -u
+'ci-*'`, ✓/✗ landing on the commit, ~0.7s wall for a trivial workflow with a pre-pulled runner
+image. The hook, config, and field notes (required `-P` image mapping, `--pull=false`, faithful
+`github.*` context via a synthetic event payload) live in [ci.md](ci.md) § the act recipe.
 
-```bash
-#!/usr/bin/env bash
-# $SOFT_SERVE_DATA_PATH/hooks/post-receive
-set -euo pipefail
-while read -r old new ref; do
-  systemd-run --collect --unit "ci-${SOFT_SERVE_REPO_NAME//\//-}-${new:0:8}" \
-    /usr/local/bin/run-act "$SOFT_SERVE_REPO_NAME" "$ref" "$new"
-done
-```
-
-where `run-act` clones the repo to a temp dir and runs `act push`. No status reporting — logs via
-`journalctl -u 'ci-*'`. This validates act against real repos before we write any Go.
-
-### v1 — commit statuses: the one feature that belongs *in* Soft Serve
+### v1 — commit statuses: the one feature that belongs *in* Soft Serve — ✅ shipped
 
 The runner stays outside; Soft Serve gains the small, GitHub-shaped **write** endpoint that lets
 any external system report in (act glue, a Jenkins job, a human with curl):
