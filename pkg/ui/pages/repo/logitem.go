@@ -18,6 +18,9 @@ import (
 // LogItem is a item in the log list that displays a git commit.
 type LogItem struct {
 	*git.Commit
+	// StatusState is the commit's overall CI state ("" when it has none),
+	// resolved when the page of commits is loaded.
+	StatusState string
 }
 
 // ID implements selector.IdentifiableItem.
@@ -129,6 +132,9 @@ func (d LogItemDelegate) Render(w io.Writer, m list.Model, index int, listItem l
 		date += fmt.Sprintf(" %d", i.Committer.When.Year())
 	}
 	who += styles.Desc.Render("on ") + styles.Keyword.Render(date)
+	if glyph := common.CommitStatusGlyph(i.StatusState); glyph != "" {
+		who = glyph + " " + who
+	}
 	who = common.TruncateString(who, m.Width()-horizontalFrameSize)
 	fmt.Fprint(w, //nolint:errcheck
 		d.common.Zone.Mark(

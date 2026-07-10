@@ -20,3 +20,23 @@ type CommitStatus struct {
 	CreatedAt   time.Time     `db:"created_at"`
 	UpdatedAt   time.Time     `db:"updated_at"`
 }
+
+// commitStatusSeverity orders states for the overall computation:
+// failure > error > pending > success.
+var commitStatusSeverity = map[string]int{
+	"success": 0, "pending": 1, "error": 2, "failure": 3,
+}
+
+// OverallCommitState reduces a commit's per-context states to one state,
+// taking the most severe. Empty input yields "".
+func OverallCommitState(statuses []CommitStatus) string {
+	overall := ""
+	best := -1
+	for _, s := range statuses {
+		if sev := commitStatusSeverity[s.State]; sev > best {
+			best = sev
+			overall = s.State
+		}
+	}
+	return overall
+}

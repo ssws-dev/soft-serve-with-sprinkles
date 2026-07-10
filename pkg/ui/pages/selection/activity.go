@@ -15,6 +15,7 @@ type activityEntry struct {
 	repo    string
 	summary string
 	when    time.Time
+	status  string // overall CI state of the commit, "" when none
 }
 
 // activityMsg carries the loaded feed to the Selection model.
@@ -101,7 +102,12 @@ func (a *activity) View() string {
 		repo := repoStyle.Render(fmt.Sprintf("%-*s", repoW, name))
 		summary := fmt.Sprintf("%-*s", sumW, common.TruncateString(strings.TrimSpace(e.summary), sumW))
 		rel := dim.Render(fmt.Sprintf("%*s", timeW, common.TruncateString(humanize.Time(e.when), timeW)))
-		line := " " + bulletStyle.Render("●") + " " + repo + "  " + summary + "  " + rel
+		// The bullet doubles as the CI verdict when the commit has one.
+		bullet := bulletStyle.Render("●")
+		if g := common.CommitStatusGlyph(e.status); g != "" {
+			bullet = g
+		}
+		line := " " + bullet + " " + repo + "  " + summary + "  " + rel
 		lines = append(lines, common.TruncateString(line, innerW))
 	}
 	if overflow > 0 {

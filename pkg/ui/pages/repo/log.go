@@ -11,6 +11,7 @@ import (
 	gansi "charm.land/glamour/v2/ansi"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/soft-serve/git"
+	"github.com/charmbracelet/soft-serve/pkg/db/models"
 	"github.com/charmbracelet/soft-serve/pkg/proto"
 	"github.com/charmbracelet/soft-serve/pkg/ui/common"
 	"github.com/charmbracelet/soft-serve/pkg/ui/components/footer"
@@ -42,6 +43,9 @@ type LogCommitMsg *git.Commit
 // LogDiffMsg is a message that contains a git diff.
 type LogDiffMsg *git.Diff
 
+// LogStatusesMsg carries the CI statuses of the selected commit.
+type LogStatusesMsg []models.CommitStatus
+
 // Log is a model that displays a list of commits and their diffs.
 type Log struct {
 	common         common.Common
@@ -55,6 +59,7 @@ type Log struct {
 	activeCommit   *git.Commit
 	selectedCommit *git.Commit
 	currentDiff    *git.Diff
+	statuses       []models.CommitStatus
 	loadingTime    time.Time
 	spinner        spinner.Model
 }
@@ -282,7 +287,21 @@ func (l *Log) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 		}
 	case LogCommitMsg:
 		l.selectedCommit = msg
-		cmds = append(cmds, l.loadDiffCmd)
+		l.statuses = nil
+		cmds = append(cmds, l.loadDiffCmd, l.loadStatusesCmd)
+	case LogStatusesMsg:
+		l.statuses = msg
+		// The diff view may already be composed — recompose so the checks
+		// appear; otherwise the pending LogDiffMsg will pick them up.
+		if l.selectedCommit != nil && l.currentDiff != nil {
+			l.vp.SetContent(
+				lipgloss.JoinVertical(lipgloss.Left,
+					l.renderCommit(l.selectedCommit),
+					renderSummary(l.currentDiff, l.common.Styles, l.common.Width),
+					renderDiff(l.currentDiff, l.common.Width),
+				),
+			)
+		}
 	case LogDiffMsg:
 		l.currentDiff = msg
 		l.vp.SetContent(
@@ -467,7 +486,10 @@ func (l *Log) updateCommitsCmd() tea.Msg {
 		if int64(idx) >= count {
 			break
 		}
-		items[idx] = LogItem{Commit: c}
+		items[idx] = LogItem{
+			Commit:      c,
+			StatusState: l.common.CommitStatusOverall(l.repo.ID(), c.ID.String()),
+		}
 	}
 	return LogItemsMsg(items)
 }
@@ -476,6 +498,14 @@ func (l *Log) selectCommitCmd(commit *git.Commit) tea.Cmd {
 	return func() tea.Msg {
 		return LogCommitMsg(commit)
 	}
+}
+
+// loadStatusesCmd reads the selected commit's CI statuses from the store.
+func (l *Log) loadStatusesCmd() tea.Msg {
+	if l.selectedCommit == nil || l.repo == nil {
+		return nil
+	}
+	return LogStatusesMsg(l.common.CommitStatuses(l.repo.ID(), l.selectedCommit.ID.String()))
 }
 
 func (l *Log) loadDiffCmd() tea.Msg {
@@ -506,6 +536,17 @@ func (l *Log) renderCommit(c *git.Commit) string {
 		l.common.Styles.Log.CommitDate.Render("Date:   "+c.Committer.When.Format(time.UnixDate)),
 		l.common.Styles.Log.CommitBody.Render(msg),
 	))
+	// CI checks reported for this commit, one line per context.
+	if len(l.statuses) > 0 {
+		s.WriteString("\n")
+		for _, st := range l.statuses {
+			line := fmt.Sprintf("%s %s", common.CommitStatusGlyph(st.State), st.Context)
+			if st.Description != "" {
+				line += l.common.Styles.Log.CommitBody.Render(" — " + st.Description)
+			}
+			s.WriteString(line + "\n")
+		}
+	}
 	return wrap.String(s.String(), l.common.Width-2)
 }
 

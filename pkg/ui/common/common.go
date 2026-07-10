@@ -4,11 +4,15 @@ import (
 	"context"
 	"fmt"
 
+	"charm.land/lipgloss/v2"
 	"charm.land/log/v2"
 	"github.com/alecthomas/chroma/v2/lexers"
 	"github.com/charmbracelet/soft-serve/git"
 	"github.com/charmbracelet/soft-serve/pkg/backend"
 	"github.com/charmbracelet/soft-serve/pkg/config"
+	"github.com/charmbracelet/soft-serve/pkg/db"
+	"github.com/charmbracelet/soft-serve/pkg/db/models"
+	"github.com/charmbracelet/soft-serve/pkg/store"
 	"github.com/charmbracelet/soft-serve/pkg/ui/keymap"
 	"github.com/charmbracelet/soft-serve/pkg/ui/styles"
 	"github.com/charmbracelet/ssh"
@@ -102,6 +106,41 @@ func (c *Common) CloneCmd(publicURL, name string) string {
 		return ""
 	}
 	return fmt.Sprintf("git clone %s", RepoURL(publicURL, name))
+}
+
+// CommitStatuses returns the CI statuses reported for a commit, or nil when
+// none exist or the store isn't available in this context.
+func (c *Common) CommitStatuses(repoID int64, sha string) []models.CommitStatus {
+	dbx := db.FromContext(c.ctx)
+	datastore := store.FromContext(c.ctx)
+	if dbx == nil || datastore == nil {
+		return nil
+	}
+	statuses, err := datastore.GetCommitStatuses(c.ctx, dbx, repoID, sha)
+	if err != nil {
+		c.Logger.Debugf("ui: error loading commit statuses: %v", err)
+		return nil
+	}
+	return statuses
+}
+
+// CommitStatusOverall returns the overall CI state ("pending", "success",
+// "failure", "error") for a commit, or "" when it has no statuses.
+func (c *Common) CommitStatusOverall(repoID int64, sha string) string {
+	return models.OverallCommitState(c.CommitStatuses(repoID, sha))
+}
+
+var commitStatusGlyphs = map[string]string{
+	"success": lipgloss.NewStyle().Foreground(lipgloss.Color("42")).Render("✓"),
+	"failure": lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("✗"),
+	"error":   lipgloss.NewStyle().Foreground(lipgloss.Color("196")).Render("✗"),
+	"pending": lipgloss.NewStyle().Foreground(lipgloss.Color("214")).Render("●"),
+}
+
+// CommitStatusGlyph renders a one-cell colored glyph for an overall CI
+// state; unknown or empty states render nothing.
+func CommitStatusGlyph(state string) string {
+	return commitStatusGlyphs[state]
 }
 
 // IsFileMarkdown returns true if the file is markdown.

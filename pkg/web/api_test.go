@@ -28,8 +28,8 @@ func TestOverallState(t *testing.T) {
 		{"all success", mk("success", "success"), "success"},
 	}
 	for _, c := range cases {
-		if got := overallState(c.in); got != c.want {
-			t.Errorf("%s: overallState = %q, want %q", c.name, got, c.want)
+		if got := models.OverallCommitState(c.in); got != c.want {
+			t.Errorf("%s: OverallCommitState = %q, want %q", c.name, got, c.want)
 		}
 	}
 }

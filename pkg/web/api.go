@@ -506,26 +506,6 @@ var validStatusStates = map[string]bool{
 	"pending": true, "success": true, "failure": true, "error": true,
 }
 
-// statusSeverity orders states for the overall computation:
-// failure > error > pending > success.
-var statusSeverity = map[string]int{
-	"success": 0, "pending": 1, "error": 2, "failure": 3,
-}
-
-// overallState reduces a commit's per-context states to one state, taking
-// the most severe. Empty input yields "".
-func overallState(statuses []models.CommitStatus) string {
-	overall := ""
-	best := -1
-	for _, s := range statuses {
-		if sev := statusSeverity[s.State]; sev > best {
-			best = sev
-			overall = s.State
-		}
-	}
-	return overall
-}
-
 type commitStatusMeta struct {
 	Context     string    `json:"context"`
 	State       string    `json:"state"`
@@ -567,7 +547,7 @@ func apiGetStatuses(w http.ResponseWriter, r *http.Request) {
 	}
 	apiJSON(w, http.StatusOK, map[string]any{
 		"sha":      sha,
-		"overall":  overallState(statuses),
+		"overall":  models.OverallCommitState(statuses),
 		"statuses": out,
 	})
 }

@@ -267,6 +267,7 @@ func (s *Selection) loadActivityCmd(repos []proto.Repository) tea.Cmd {
 				repo:    r.Name(),
 				summary: c.Summary(),
 				when:    c.Committer.When,
+				status:  s.common.CommitStatusOverall(r.ID(), c.ID.String()),
 			})
 		}
 		sort.Slice(entries, func(i, j int) bool {
