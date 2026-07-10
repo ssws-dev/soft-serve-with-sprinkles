@@ -2,12 +2,16 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useReleases } from '../../lib/queries'
 import type { Release } from '../../lib/schemas'
-import { Badge, Empty, ErrorState, relativeTime, Spinner } from '../ui'
+import { Badge, Empty, ErrorState, formatBytes, relativeTime, Spinner } from '../ui'
 import Markdown from '../Markdown'
 
 function downloadUrl(repo: string, tag: string, format: 'tar.gz' | 'zip'): string {
   const qs = new URLSearchParams({ ref: tag, format })
   return `/api/v1/repos/${repo}/archive?${qs.toString()}`
+}
+
+function assetUrl(repo: string, tag: string, name: string): string {
+  return `/api/v1/repos/${repo}/releases/${encodeURIComponent(tag)}/assets/${encodeURIComponent(name)}`
 }
 
 function ReleaseCard({ repo, release }: { repo: string; release: Release }) {
@@ -46,6 +50,26 @@ function ReleaseCard({ repo, release }: { repo: string; release: Release }) {
       {release.notes && (
         <div className="px-4 py-3 text-sm">
           <Markdown>{release.notes}</Markdown>
+        </div>
+      )}
+      {release.assets.length > 0 && (
+        <div className="border-t border-black/5 px-4 py-3">
+          <h4 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-400">
+            Assets
+          </h4>
+          <ul className="space-y-1">
+            {release.assets.map((asset) => (
+              <li key={asset.name} className="flex items-baseline justify-between gap-3 text-sm">
+                <a
+                  href={assetUrl(repo, release.tag, asset.name)}
+                  className="truncate font-mono text-raspberry hover:underline"
+                >
+                  ↓ {asset.name}
+                </a>
+                <span className="shrink-0 text-xs text-neutral-400">{formatBytes(asset.size)}</span>
+              </li>
+            ))}
+          </ul>
         </div>
       )}
     </div>

@@ -142,6 +142,12 @@ export const commitStatusesSchema = z.object({
   statuses: z.array(commitStatusSchema),
 })
 
+export const releaseAssetSchema = z.object({
+  name: z.string(),
+  size: z.number(),
+})
+export type ReleaseAsset = z.infer<typeof releaseAssetSchema>
+
 export const releaseSchema = z.object({
   tag: z.string(),
   name: z.string(),
@@ -150,6 +156,7 @@ export const releaseSchema = z.object({
   tagger: signatureSchema.optional(),
   date: z.string(),
   targetSha: z.string(),
+  assets: z.array(releaseAssetSchema).default([]),
 })
 export type Release = z.infer<typeof releaseSchema>
 
