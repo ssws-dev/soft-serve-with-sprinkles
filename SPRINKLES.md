@@ -232,8 +232,12 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
   recipe ([ci.md](ci.md), `scripts/run-act.sh`) and the **`sprinkle-runner` sidecar daemon**
   (`cmd/sprinkle-runner`: queue, HMAC webhook + hook trigger, run log pages, automatic status
   reporting).
-- [ ] **Phases 7+** — Forge parity, remainder: release artifact upload/download, a compare view
-  between refs, and (parked) PR-workflow exploration. See [forge-parity.md](forge-parity.md).
+- [x] **Phase 7** — Releases v2: uploadable release assets (`PUT/GET
+  …/releases/{tag}/assets/{name}`, `releases.max_asset_size` config, Assets section on the
+  Releases tab) and the verified goreleaser custom-publisher recipe
+  ([forge-parity.md](forge-parity.md) § Publishing from goreleaser).
+- [ ] **Phases 8+** — Forge parity, remainder: a compare view between refs, and (parked)
+  PR-workflow exploration. See [forge-parity.md](forge-parity.md).
 
 ---
 
