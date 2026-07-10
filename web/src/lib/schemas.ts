@@ -123,6 +123,24 @@ export const issuesSchema = z.object({
   issues: z.array(issueListItemSchema),
 })
 
+export const releaseSchema = z.object({
+  tag: z.string(),
+  name: z.string(),
+  notes: z.string().nullable(),
+  annotated: z.boolean(),
+  tagger: signatureSchema.optional(),
+  date: z.string(),
+  targetSha: z.string(),
+})
+export type Release = z.infer<typeof releaseSchema>
+
+export const releasesSchema = z.object({
+  page: z.number(),
+  perPage: z.number(),
+  total: z.number(),
+  releases: z.array(releaseSchema),
+})
+
 export const issueCommentSchema = z.object({
   author: z.string(),
   body: z.string(),

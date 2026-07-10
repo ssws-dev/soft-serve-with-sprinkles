@@ -8,6 +8,7 @@ import {
   logSchema,
   readmeSchema,
   refsSchema,
+  releasesSchema,
   repoMetaSchema,
   reposSchema,
   treeSchema,
@@ -70,6 +71,14 @@ export function useIssues(repo: string, state: 'open' | 'closed' | 'all', enable
     queryKey: ['issues', repo, state],
     queryFn: () => apiGet(repoUrl(repo, '/issues', { state }), issuesSchema),
     enabled: enabled && repo.length > 0,
+  })
+}
+
+export function useReleases(repo: string, page: number) {
+  return useQuery({
+    queryKey: ['releases', repo, page],
+    queryFn: () => apiGet(repoUrl(repo, '/releases', { page, per_page: 20 }), releasesSchema),
+    enabled: repo.length > 0,
   })
 }
 

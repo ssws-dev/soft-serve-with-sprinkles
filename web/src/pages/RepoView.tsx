@@ -9,6 +9,7 @@ import CommitList from '../components/repo/CommitList'
 import CommitView from '../components/repo/CommitView'
 import IssuesList from '../components/repo/IssuesList'
 import IssueThread from '../components/repo/IssueThread'
+import ReleasesList from '../components/repo/ReleasesList'
 
 export default function RepoView() {
   const params = useParams()
@@ -23,6 +24,7 @@ export default function RepoView() {
   const sha = sp.get('sha') ?? ''
   const onCommitsTab = sha !== '' || sp.get('tab') === 'commits'
   const onIssuesTab = sp.get('tab') === 'issues'
+  const onReleasesTab = sp.get('tab') === 'releases'
   const issueId = sp.get('issue') ?? ''
 
   const navigate = (updates: Record<string, string | null>) => {
@@ -94,7 +96,7 @@ export default function RepoView() {
               onClick={() =>
                 navigate({ tab: null, sha: null, blob: null, path: null, issue: null })
               }
-              className={tabClass(!onCommitsTab && !onIssuesTab)}
+              className={tabClass(!onCommitsTab && !onIssuesTab && !onReleasesTab)}
             >
               Files
             </button>
@@ -116,9 +118,20 @@ export default function RepoView() {
             >
               Issues
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                navigate({ tab: 'releases', sha: null, blob: null, path: null, issue: null })
+              }
+              className={tabClass(onReleasesTab)}
+            >
+              Releases
+            </button>
           </div>
 
-          {onIssuesTab && issueId ? (
+          {onReleasesTab ? (
+            <ReleasesList repo={repo} />
+          ) : onIssuesTab && issueId ? (
             <div className="space-y-3">
               <button
                 type="button"
