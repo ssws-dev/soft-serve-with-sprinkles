@@ -14,6 +14,7 @@ import (
 	gitb "github.com/charmbracelet/soft-serve/git"
 	"github.com/charmbracelet/soft-serve/pkg/access"
 	"github.com/charmbracelet/soft-serve/pkg/backend"
+	"github.com/charmbracelet/soft-serve/pkg/gitbug"
 	"github.com/charmbracelet/soft-serve/pkg/proto"
 	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"github.com/gorilla/mux"
@@ -35,6 +36,8 @@ func APIController(_ context.Context, r *mux.Router) {
 	// the greedy segment and ref/path/sha travel as query params so they may
 	// safely contain slashes.
 	s.HandleFunc("/repos", apiListRepos).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/issues/{id:[0-9a-f]+}", apiIssue).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/issues", apiIssues).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/readme", apiReadme).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/tree", apiTree).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/blob", apiBlob).Methods(http.MethodGet)
@@ -477,6 +480,99 @@ func apiBlob(w http.ResponseWriter, r *http.Request) {
 		resp["content"] = string(content)
 	}
 	apiJSON(w, http.StatusOK, resp)
+}
+
+// issueListItem is the list view of a git-bug issue — the thread endpoint
+// returns the full gitbug.Issue including comments.
+type issueListItem struct {
+	ID           string    `json:"id"`
+	ShortID      string    `json:"shortId"`
+	Title        string    `json:"title"`
+	State        string    `json:"state"`
+	Author       string    `json:"author"`
+	Labels       []string  `json:"labels"`
+	CreatedAt    time.Time `json:"createdAt"`
+	LastEditedAt time.Time `json:"lastEdited"`
+	CommentCount int       `json:"commentCount"`
+}
+
+// apiIssues lists the repo's git-bug issues (read from refs/bugs/*). A repo
+// that doesn't use git-bug returns an empty list, not an error.
+func apiIssues(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	state := r.URL.Query().Get("state")
+	if state == "" {
+		state = "open"
+	}
+	if state != "open" && state != "closed" && state != "all" {
+		apiError(w, http.StatusBadRequest, "state must be open, closed, or all")
+		return
+	}
+	issues, err := gitbug.Issues(gr.Path)
+	if err != nil {
+		log.Error("api: failed to read git-bug issues", "repo", rp.Name(), "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to read issues")
+		return
+	}
+	open, closed := 0, 0
+	out := []issueListItem{}
+	for _, is := range issues {
+		if is.State == "closed" {
+			closed++
+		} else {
+			open++
+		}
+		if state != "all" && is.State != state {
+			continue
+		}
+		out = append(out, issueListItem{
+			ID:           is.ID,
+			ShortID:      is.ShortID,
+			Title:        is.Title,
+			State:        is.State,
+			Author:       is.Author,
+			Labels:       is.Labels,
+			CreatedAt:    is.CreatedAt,
+			LastEditedAt: is.LastEditedAt,
+			CommentCount: is.CommentCount,
+		})
+	}
+	apiJSON(w, http.StatusOK, map[string]any{
+		"state":  state,
+		"open":   open,
+		"closed": closed,
+		"issues": out,
+	})
+}
+
+// apiIssue returns one issue thread by full id or unique id prefix.
+func apiIssue(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	issue, found, err := gitbug.Get(gr.Path, mux.Vars(r)["id"])
+	if err != nil {
+		log.Error("api: failed to read git-bug issue", "repo", rp.Name(), "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to read issue")
+		return
+	}
+	if !found {
+		apiError(w, http.StatusNotFound, "issue not found")
+		return
+	}
+	apiJSON(w, http.StatusOK, issue)
 }
 
 func apiReadme(w http.ResponseWriter, r *http.Request) {
