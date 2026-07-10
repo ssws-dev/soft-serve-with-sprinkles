@@ -38,6 +38,7 @@ func APIController(_ context.Context, r *mux.Router) {
 	s.HandleFunc("/repos", apiListRepos).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/issues/{id:[0-9a-f]+}", apiIssue).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/issues", apiIssues).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/releases", apiReleases).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/readme", apiReadme).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/tree", apiTree).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/blob", apiBlob).Methods(http.MethodGet)
@@ -145,6 +146,22 @@ func queryInt(r *http.Request, key string, def int) int {
 		}
 	}
 	return def
+}
+
+// pageParams reads the shared page/per_page pagination query params.
+func pageParams(r *http.Request) (page, perPage int) {
+	page = queryInt(r, "page", 1)
+	if page < 1 {
+		page = 1
+	}
+	perPage = queryInt(r, "per_page", 30)
+	switch {
+	case perPage < 1:
+		perPage = 1
+	case perPage > 100:
+		perPage = 100
+	}
+	return page, perPage
 }
 
 // --- shared response types ---
@@ -285,17 +302,7 @@ func apiLog(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	page := queryInt(r, "page", 1)
-	if page < 1 {
-		page = 1
-	}
-	perPage := queryInt(r, "per_page", 30)
-	switch {
-	case perPage < 1:
-		perPage = 1
-	case perPage > 100:
-		perPage = 100
-	}
+	page, perPage := pageParams(r)
 	total, _ := gr.CountCommits(ref)
 	commits, err := gr.CommitsByPage(ref, page, perPage)
 	if err != nil {
@@ -480,6 +487,63 @@ func apiBlob(w http.ResponseWriter, r *http.Request) {
 		resp["content"] = string(content)
 	}
 	apiJSON(w, http.StatusOK, resp)
+}
+
+// releaseMeta is a release derived from a git tag (forge-parity.md §
+// Releases v1): annotated tags carry notes (the tag message, raw markdown)
+// and their tagger; lightweight tags have null notes and fall back to the
+// target commit's author and date.
+type releaseMeta struct {
+	Tag       string     `json:"tag"`
+	Name      string     `json:"name"`
+	Notes     *string    `json:"notes"`
+	Annotated bool       `json:"annotated"`
+	Tagger    *signature `json:"tagger,omitempty"`
+	Date      time.Time  `json:"date"`
+	TargetSHA string     `json:"targetSha"`
+}
+
+// apiReleases lists the repo's tags as releases, newest first.
+func apiReleases(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	page, perPage := pageParams(r)
+	tags, total, err := gr.ReleaseTags(page, perPage)
+	if err != nil {
+		log.Error("api: failed to read tags", "repo", rp.Name(), "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to read tags")
+		return
+	}
+	out := make([]releaseMeta, 0, len(tags))
+	for _, t := range tags {
+		m := releaseMeta{
+			Tag:       t.Name,
+			Name:      t.Name,
+			Annotated: t.Annotated,
+			Date:      t.When,
+			TargetSHA: t.TargetSHA,
+		}
+		if t.Annotated {
+			notes := t.Message
+			m.Notes = &notes
+		}
+		if t.Tagger != nil {
+			m.Tagger = &signature{Name: t.Tagger.Name, Email: t.Tagger.Email, When: t.Tagger.When}
+		}
+		out = append(out, m)
+	}
+	apiJSON(w, http.StatusOK, map[string]any{
+		"page":     page,
+		"perPage":  perPage,
+		"total":    total,
+		"releases": out,
+	})
 }
 
 // issueListItem is the list view of a git-bug issue — the thread endpoint
