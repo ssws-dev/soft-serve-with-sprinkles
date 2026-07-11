@@ -228,10 +228,32 @@ library against a bare repo"):
   `pre-receive.d/`) rejects pushes to protected refs unless the statuses API reports green for
   the tip — or, for `--no-ff` merge commits, its merged-in parent. Verified; setup in
   [ci.md](ci.md) § Branch protection. The "CI must pass to merge" gate without PR machinery.
-- **Reviews** — under evaluation. [git-appraise](https://github.com/google/git-appraise) stores
-  code review in git notes (`refs/notes/devtools/*`) the way git-bug stores issues — same
-  integration shape (Apache-2.0, pure Go). Concern: dormant upstream (last release 2021). A
-  spike task gates any integration; "park again" is an acceptable verdict.
+- **Reviews** — spike done 2026-07-11, **verdict: go**.
+  [git-appraise](https://github.com/google/git-appraise) stores code review in git notes
+  (`refs/notes/devtools/{reviews,discuss,ci,analyses}`) the way git-bug stores issues.
+  Findings:
+  - **Import**: `go get github.com/google/git-appraise@latest` adds one line to go.mod (its only
+    dependency is `golang.org/x/sys`); builds and vets clean against this fork. No replace
+    directives (easier than git-bug).
+  - **Refs**: `git push origin 'refs/notes/devtools/*:refs/notes/devtools/*'` flows through Soft
+    Serve unmodified, like any ref.
+  - **Read path**: `repository.NewGitRepo(bareRepoPath)` + `review.ListAll(repo)` works directly
+    on the server's bare repos. It shells out to git and is **purely read-only** — no lock
+    files, no lazily-written clock files (cleaner than git-bug on that front).
+  - **Perf**: `ListAll` on 51 reviews ≈ **6ms**, and its `Summary` already includes the full
+    comment threads — enough for both list and thread UI without per-review `Get` (~10ms each,
+    only needed for CI/robot reports).
+  - **Risk**: upstream is dormant (last release 2021, last commit Aug 2023). Acceptable: the
+    dep surface is tiny, we only *read* an on-disk format that has been stable since ~2015, and
+    Apache-2.0 permits vendoring or forking if it ever bit-rots.
+  - **CLI wrinkles** for docs: `git appraise request` wants full ref names
+    (`-source refs/heads/feature -target refs/heads/main`); reviews are keyed by the reviewed
+    revision (commit SHA); `submitted` derives from target-ref containment.
+
+  Integration shape for the follow-up task: `pkg/gitappraise` mirroring `pkg/gitbug`
+  (fingerprint cache keyed on the two notes refs), `GET /api/v1/repos/{repo}/reviews` +
+  `/reviews/{revision}`, and reviews surfaced on the compare view / commit pages with a
+  copyable `git appraise` footer.
 - **Merge button** — stays parked, deliberately. Server-side merges (conflicts, ff policy, hook
   re-entry) are the single biggest source of forge complexity. The Soft Serve way to merge is
   `git merge && git push`; a copyable merge command on the compare page is the planned
