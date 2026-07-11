@@ -59,6 +59,7 @@ func APIController(_ context.Context, r *mux.Router) {
 	s.HandleFunc("/repos/{repo:.*}/log", apiLog).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/commit", apiCommit).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/refs", apiRefs).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/compare", apiCompare).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}", apiGetRepo).Methods(http.MethodGet)
 
 	s.PathPrefix("/").HandlerFunc(apiNotFound)
@@ -360,14 +361,23 @@ func apiCommit(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "failed to compute diff")
 		return
 	}
-	type diffFileMeta struct {
-		Name      string `json:"name"`
-		OldName   string `json:"oldName,omitempty"`
-		Additions int    `json:"additions"`
-		Deletions int    `json:"deletions"`
-		Binary    bool   `json:"binary"`
-		Status    string `json:"status"`
-	}
+	resp := diffPayload(diff)
+	resp["commit"] = toCommitMeta(c)
+	apiJSON(w, http.StatusOK, resp)
+}
+
+type diffFileMeta struct {
+	Name      string `json:"name"`
+	OldName   string `json:"oldName,omitempty"`
+	Additions int    `json:"additions"`
+	Deletions int    `json:"deletions"`
+	Binary    bool   `json:"binary"`
+	Status    string `json:"status"`
+}
+
+// diffPayload renders a diff in the shape the web UI's diff viewer consumes
+// — shared by /commit and /compare so the two stay identical.
+func diffPayload(diff *gitb.Diff) map[string]any {
 	files := make([]diffFileMeta, 0, len(diff.Files))
 	adds, dels := 0, 0
 	for _, f := range diff.Files {
@@ -393,12 +403,73 @@ func apiCommit(w http.ResponseWriter, r *http.Request) {
 		adds += f.NumAdditions()
 		dels += f.NumDeletions()
 	}
-	apiJSON(w, http.StatusOK, map[string]any{
-		"commit": toCommitMeta(c),
-		"stats":  map[string]int{"files": len(diff.Files), "additions": adds, "deletions": dels},
-		"files":  files,
-		"patch":  diff.Patch(),
-	})
+	return map[string]any{
+		"stats": map[string]int{"files": len(diff.Files), "additions": adds, "deletions": dels},
+		"files": files,
+		"patch": diff.Patch(),
+	}
+}
+
+// apiCompare compares two revisions: the commits in from..to plus the diff
+// of `to` against the merge base (GitHub-style three-dot compare).
+func apiCompare(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	fromQ := strings.TrimSpace(r.URL.Query().Get("from"))
+	toQ := strings.TrimSpace(r.URL.Query().Get("to"))
+	if fromQ == "" || toQ == "" {
+		apiError(w, http.StatusBadRequest, "missing from or to")
+		return
+	}
+	// Resolve names to refs, then peel to commits (annotated tags point at
+	// tag objects) — Compare wants plain commit SHAs.
+	peel := func(rev string) (string, bool) {
+		ref, err := gr.ResolveRef(rev)
+		if err != nil {
+			return "", false
+		}
+		c, err := gr.CatFileCommit(ref.ID)
+		if err != nil {
+			return "", false
+		}
+		return c.ID.String(), true
+	}
+	fromSHA, ok := peel(fromQ)
+	if !ok {
+		apiError(w, http.StatusNotFound, "from ref not found")
+		return
+	}
+	toSHA, ok := peel(toQ)
+	if !ok {
+		apiError(w, http.StatusNotFound, "to ref not found")
+		return
+	}
+
+	cmp, err := gr.Compare(fromSHA, toSHA)
+	if err != nil {
+		log.Error("api: failed to compare", "repo", rp.Name(), "from", fromQ, "to", toQ, "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to compare")
+		return
+	}
+	commits := make([]commitMeta, len(cmp.Commits))
+	for i, c := range cmp.Commits {
+		commits[i] = toCommitMeta(c)
+	}
+	resp := diffPayload(cmp.Diff)
+	resp["from"] = map[string]string{"ref": fromQ, "sha": fromSHA}
+	resp["to"] = map[string]string{"ref": toQ, "sha": toSHA}
+	resp["mergeBase"] = cmp.MergeBase
+	resp["totalCommits"] = cmp.TotalCommits
+	resp["commits"] = commits
+	resp["truncatedCommits"] = cmp.TotalCommits > int64(len(commits))
+	resp["truncated"] = cmp.Diff.IsIncomplete()
+	apiJSON(w, http.StatusOK, resp)
 }
 
 func apiTree(w http.ResponseWriter, r *http.Request) {
