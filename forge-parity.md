@@ -218,15 +218,24 @@ library against a bare repo"):
 
 ---
 
-## PR-shaped things (parked, but here's the cheap 80%)
+## PR-shaped things (the cheap 80%, mostly shipped)
 
-- **Compare view** — `GET /api/v1/repos/{repo}/compare?from=&to=` + a web page rendering the diff
-  between any two refs. This is the read half of a PR and reuses the existing diff machinery.
-  Small, and worth doing when the web UI needs a next feature.
-- The write half (merge button, reviews, branch protection beyond per-repo `pre-receive.d/`
-  hooks) stays parked. The Soft Serve way to merge is `git merge && git push`. If demand appears:
-  [git-appraise](https://github.com/google/git-appraise) stores code review in git the way
-  git-bug stores issues — same integration shape, evaluate then.
+- **Compare view** — ✅ shipped. `GET /api/v1/repos/{repo}/compare?from=&to=` (commits between +
+  merge-base three-dot diff in the `/commit` shape) and the Compare tab in the web UI. The read
+  half of a PR.
+- **Branch protection** — ✅ shipped as a recipe.
+  [`scripts/pre-receive-require-ci.sh`](scripts/pre-receive-require-ci.sh) (per-repo
+  `pre-receive.d/`) rejects pushes to protected refs unless the statuses API reports green for
+  the tip — or, for `--no-ff` merge commits, its merged-in parent. Verified; setup in
+  [ci.md](ci.md) § Branch protection. The "CI must pass to merge" gate without PR machinery.
+- **Reviews** — under evaluation. [git-appraise](https://github.com/google/git-appraise) stores
+  code review in git notes (`refs/notes/devtools/*`) the way git-bug stores issues — same
+  integration shape (Apache-2.0, pure Go). Concern: dormant upstream (last release 2021). A
+  spike task gates any integration; "park again" is an acceptable verdict.
+- **Merge button** — stays parked, deliberately. Server-side merges (conflicts, ff policy, hook
+  re-entry) are the single biggest source of forge complexity. The Soft Serve way to merge is
+  `git merge && git push`; a copyable merge command on the compare page is the planned
+  terminal-friendly affordance, and the branch-protection gate checks the result.
 
 ---
 

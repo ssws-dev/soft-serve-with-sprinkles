@@ -428,6 +428,53 @@ resolve public).
 
 ---
 
+## Branch protection — require green CI to push (verified)
+
+The "CI must pass to merge" gate, with zero server code: a **per-repo**
+`pre-receive.d/` hook (the one hook type whose exit code can block a push)
+that queries the commit-statuses API for the pushed tip and rejects unless the
+overall state is `success`. With the act recipe or sprinkle-runner reporting
+statuses, this closes the PR-shaped loop: push a branch → CI runs → merge →
+push main → the gate checks the verdict.
+
+Verified end-to-end 2026-07-11: no-status and failing pushes rejected (the
+pusher sees why, inline), green fast-forward and green `--no-ff` merge
+accepted, other refs untouched.
+
+**Install** — [`scripts/pre-receive-require-ci.sh`](scripts/pre-receive-require-ci.sh) into the repo you want protected:
+
+```bash
+install -m 755 scripts/pre-receive-require-ci.sh \
+  "$SOFT_SERVE_DATA_PATH/repos/<repo>.git/hooks/pre-receive.d/require-ci"
+```
+
+Configuration comes from the same `$SOFT_SERVE_DATA_PATH/ci.env` the act
+recipe uses (`SOFT_SERVE_API_URL`, `SOFT_SERVE_TOKEN` — the token is needed so
+the gate can read statuses on private repos), plus optional env in the hook's
+environment or `ci.env`:
+
+- `PROTECTED_REFS` — space-separated refs to gate (default `refs/heads/main`).
+- `REQUIRED_CONTEXT` — require one specific status context (e.g.
+  `sprinkle-runner`) instead of the overall verdict.
+- `BYPASS_USERS` — space-separated usernames allowed through ungated
+  (matched against `SOFT_SERVE_USERNAME`).
+
+**Semantics worth knowing:**
+
+- A `--no-ff` merge produces a tip CI never saw. The gate handles it: if the
+  pushed tip has no green status, it checks the tip's **second parent** (the
+  merged-in branch head) — so both fast-forward and merge-commit flows work
+  without re-running CI. Squash-merges produce a genuinely new commit, so
+  they're rejected until CI has seen that exact SHA.
+- Statuses can only be posted for commits the server already has — so the flow
+  is push the branch (CI runs on it), then merge and push the protected ref.
+  A brand-new commit pushed straight to `main` is always rejected; that's the
+  point.
+- Per-repo `.d/` scripts are recreated empty when a repo is deleted and
+  re-created — re-install the gate after recreating a repo.
+
+---
+
 ## Recipes at a glance
 
 1. **Push-to-deploy, same box** → `post-receive.d/` checkout + restart. No
@@ -444,6 +491,8 @@ resolve public).
    `curl -T`s binaries onto a tag's release: see
    [forge-parity.md § Publishing from goreleaser](forge-parity.md) for the
    verified snippet.
+5. **Require green CI on main** → the **branch protection recipe above**:
+   per-repo `pre-receive.d/` + the statuses API.
 
 ---
 
@@ -454,9 +503,9 @@ resolve public).
 - Build-status reporting *does* exist in this fork (statuses API + glyphs), but
   there's no log storage or run pages yet — logs stay wherever the runner puts
   them (the journal, for the act recipe).
-- No PR/merge-request workflow, so no "CI must pass to merge" gate. The closest
-  primitive is a per-repo `pre-receive.d/` hook that rejects a push if a check
-  fails (global hooks can't block — their exit code is ignored).
+- No PR/merge-request workflow — merging is `git merge && git push`. The
+  "CI must pass to merge" gate *does* exist though: the branch-protection
+  recipe above blocks pushes to protected refs until CI is green.
 
 For most self-hosters the sweet spot is **Option A for deploys** and **the act
 recipe for real pipelines** (Option B through a public front door only if the
