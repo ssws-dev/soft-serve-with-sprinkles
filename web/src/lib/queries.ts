@@ -4,6 +4,7 @@ import {
   blobSchema,
   commitDetailSchema,
   commitStatusesSchema,
+  compareSchema,
   issuesSchema,
   issueThreadSchema,
   logSchema,
@@ -64,6 +65,14 @@ export function useCommit(repo: string, sha: string, enabled = true) {
     queryKey: ['commit', repo, sha],
     queryFn: () => apiGet(repoUrl(repo, '/commit', { sha }), commitDetailSchema),
     enabled: enabled && repo.length > 0 && sha.length > 0,
+  })
+}
+
+export function useCompare(repo: string, from: string, to: string) {
+  return useQuery({
+    queryKey: ['compare', repo, from, to],
+    queryFn: () => apiGet(repoUrl(repo, '/compare', { from, to }), compareSchema),
+    enabled: repo.length > 0 && from.length > 0 && to.length > 0,
   })
 }
 

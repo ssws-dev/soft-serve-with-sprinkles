@@ -10,6 +10,7 @@ import CommitView from '../components/repo/CommitView'
 import IssuesList from '../components/repo/IssuesList'
 import IssueThread from '../components/repo/IssueThread'
 import ReleasesList from '../components/repo/ReleasesList'
+import CompareView from '../components/repo/CompareView'
 
 export default function RepoView() {
   const params = useParams()
@@ -25,7 +26,10 @@ export default function RepoView() {
   const onCommitsTab = sha !== '' || sp.get('tab') === 'commits'
   const onIssuesTab = sp.get('tab') === 'issues'
   const onReleasesTab = sp.get('tab') === 'releases'
+  const onCompareTab = sp.get('tab') === 'compare'
   const issueId = sp.get('issue') ?? ''
+  const compareFrom = sp.get('from') || defaultBranch
+  const compareTo = sp.get('to') || refName
 
   const navigate = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(sp)
@@ -127,9 +131,25 @@ export default function RepoView() {
             >
               Releases
             </button>
+            <button
+              type="button"
+              onClick={() =>
+                navigate({ tab: 'compare', sha: null, blob: null, path: null, issue: null })
+              }
+              className={tabClass(onCompareTab)}
+            >
+              Compare
+            </button>
           </div>
 
-          {onReleasesTab ? (
+          {onCompareTab ? (
+            <CompareView
+              repo={repo}
+              from={compareFrom}
+              to={compareTo}
+              onChange={(from, to) => navigate({ from, to })}
+            />
+          ) : onReleasesTab ? (
             <ReleasesList repo={repo} />
           ) : onIssuesTab && issueId ? (
             <div className="space-y-3">

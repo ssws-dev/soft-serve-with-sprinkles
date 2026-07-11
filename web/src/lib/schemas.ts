@@ -142,6 +142,29 @@ export const commitStatusesSchema = z.object({
   statuses: z.array(commitStatusSchema),
 })
 
+const compareSideSchema = z.object({
+  ref: z.string(),
+  sha: z.string(),
+})
+
+export const compareSchema = z.object({
+  from: compareSideSchema,
+  to: compareSideSchema,
+  mergeBase: z.string(),
+  totalCommits: z.number(),
+  commits: z.array(commitMetaSchema),
+  truncatedCommits: z.boolean(),
+  stats: z.object({
+    files: z.number(),
+    additions: z.number(),
+    deletions: z.number(),
+  }),
+  files: z.array(diffFileSchema),
+  patch: z.string(),
+  truncated: z.boolean(),
+})
+export type Compare = z.infer<typeof compareSchema>
+
 export const releaseAssetSchema = z.object({
   name: z.string(),
   size: z.number(),

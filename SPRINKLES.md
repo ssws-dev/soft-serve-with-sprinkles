@@ -136,6 +136,7 @@ WebUIController(ctx, router)    // NEW: static assets + SPA index fallback (repl
 > `/releases/{tag}/assets/{name}` (`GET` streamed download; `PUT` upload with **write** token,
 > capped by `releases.max_asset_size`, stored under `$DATA_PATH/releases/`), `/archive?ref=&format=`,
 > `/raw?ref=&path=`. Statuses: `/statuses?sha=` (read), `POST /statuses/{sha}` (write token).
+> Compare: `/compare?from=&to=` (commits between + three-dot diff, `/commit`-shaped).
 > All reads anonymous: private and hidden repos are filtered from the list and 404
 > for unauthenticated callers.
 
@@ -236,8 +237,11 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
   …/releases/{tag}/assets/{name}`, `releases.max_asset_size` config, Assets section on the
   Releases tab) and the verified goreleaser custom-publisher recipe
   ([forge-parity.md](forge-parity.md) § Publishing from goreleaser).
-- [ ] **Phases 8+** — Forge parity, remainder: a compare view between refs, and (parked)
-  PR-workflow exploration. See [forge-parity.md](forge-parity.md).
+- [x] **Phase 8** — Compare view: `GET /api/v1/repos/{repo}/compare?from=&to=` (commits between
+  + merge-base three-dot diff in the `/commit` shape, truncation flags) and a Compare tab in the
+  web UI (ref pickers with swap, commit list, shared diff viewer, shareable URLs).
+- [ ] **Phases 9+** — Forge parity, remainder: (parked) PR-workflow exploration. See
+  [forge-parity.md](forge-parity.md).
 
 ---
 
