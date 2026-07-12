@@ -7,10 +7,13 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 	"path"
 	"strconv"
 	"strings"
 	"time"
+
+	gossh "golang.org/x/crypto/ssh"
 
 	"charm.land/log/v2"
 	gitb "github.com/charmbracelet/soft-serve/git"
@@ -212,13 +215,111 @@ func toRepoMeta(rp proto.Repository) repoMeta {
 }
 
 type commitMeta struct {
-	SHA       string    `json:"sha"`
-	ShortSHA  string    `json:"shortSha"`
-	Author    signature `json:"author"`
-	Committer signature `json:"committer"`
-	Message   string    `json:"message"`
-	Summary   string    `json:"summary"`
-	When      time.Time `json:"when"`
+	SHA       string         `json:"sha"`
+	ShortSHA  string         `json:"shortSha"`
+	Author    signature      `json:"author"`
+	Committer signature      `json:"committer"`
+	Message   string         `json:"message"`
+	Summary   string         `json:"summary"`
+	When      time.Time      `json:"when"`
+	Signature *signatureMeta `json:"signature,omitempty"`
+}
+
+// signatureMeta is the wire form of a signature verdict on a commit or tag.
+type signatureMeta struct {
+	Present  bool   `json:"present"`
+	Verified bool   `json:"verified"`
+	Signer   string `json:"signer,omitempty"` // Soft Serve user owning the signing key
+}
+
+// signerIndex is the generated allowed-signers file plus the fingerprint →
+// username map for attributing verified signatures. The identity is the key
+// itself (wildcard principals), not the committer-email claim.
+type signerIndex struct {
+	file    string
+	signers map[string]string
+}
+
+func (s *signerIndex) close() {
+	if s != nil && s.file != "" {
+		os.Remove(s.file) //nolint:errcheck
+	}
+}
+
+func (s *signerIndex) meta(info gitb.SignatureInfo) *signatureMeta {
+	if !info.Present {
+		return nil
+	}
+	return &signatureMeta{
+		Present:  true,
+		Verified: info.Verified,
+		Signer:   s.signers[info.Fingerprint],
+	}
+}
+
+// buildSignerIndex renders every registered user public key into an
+// allowed-signers temp file. Callers must close() it.
+func buildSignerIndex(ctx context.Context) (*signerIndex, error) {
+	be := backend.FromContext(ctx)
+	usernames, err := be.Users(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var b strings.Builder
+	signers := map[string]string{}
+	for _, name := range usernames {
+		u, err := be.User(ctx, name)
+		if err != nil {
+			continue
+		}
+		for _, pk := range u.PublicKeys() {
+			b.WriteString("* ")
+			b.Write(gossh.MarshalAuthorizedKey(pk)) // includes trailing newline
+			signers[gossh.FingerprintSHA256(pk)] = u.Username()
+		}
+	}
+	f, err := os.CreateTemp("", "soft-serve-signers-*")
+	if err != nil {
+		return nil, err
+	}
+	if _, err := f.WriteString(b.String()); err != nil {
+		f.Close()           //nolint:errcheck
+		os.Remove(f.Name()) //nolint:errcheck
+		return nil, err
+	}
+	if err := f.Close(); err != nil {
+		os.Remove(f.Name()) //nolint:errcheck
+		return nil, err
+	}
+	return &signerIndex{file: f.Name(), signers: signers}, nil
+}
+
+// attachSignatures decorates a page of commits with signature verdicts —
+// one batched git invocation; failures degrade to unbadged commits.
+func attachSignatures(ctx context.Context, gr *gitb.Repository, commits []commitMeta) {
+	if len(commits) == 0 {
+		return
+	}
+	si, err := buildSignerIndex(ctx)
+	if err != nil {
+		log.Error("api: failed to build signer index", "err", err)
+		return
+	}
+	defer si.close()
+	shas := make([]string, len(commits))
+	for i := range commits {
+		shas[i] = commits[i].SHA
+	}
+	sigs, err := gr.CommitSignatures(si.file, shas)
+	if err != nil {
+		log.Error("api: failed to verify signatures", "err", err)
+		return
+	}
+	for i := range commits {
+		if info, ok := sigs[commits[i].SHA]; ok {
+			commits[i].Signature = si.meta(info)
+		}
+	}
 }
 
 func toCommitMeta(c *gitb.Commit) commitMeta {
@@ -331,6 +432,7 @@ func apiLog(w http.ResponseWriter, r *http.Request) {
 	for i, c := range commits {
 		out[i] = toCommitMeta(c)
 	}
+	attachSignatures(r.Context(), gr, out)
 	apiJSON(w, http.StatusOK, map[string]any{
 		"ref":     ref.Name().Short(),
 		"page":    page,
@@ -364,8 +466,10 @@ func apiCommit(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "failed to compute diff")
 		return
 	}
+	metas := []commitMeta{toCommitMeta(c)}
+	attachSignatures(r.Context(), gr, metas)
 	resp := diffPayload(diff)
-	resp["commit"] = toCommitMeta(c)
+	resp["commit"] = metas[0]
 	apiJSON(w, http.StatusOK, resp)
 }
 
@@ -464,6 +568,7 @@ func apiCompare(w http.ResponseWriter, r *http.Request) {
 	for i, c := range cmp.Commits {
 		commits[i] = toCommitMeta(c)
 	}
+	attachSignatures(r.Context(), gr, commits)
 	resp := diffPayload(cmp.Diff)
 	resp["from"] = map[string]string{"ref": fromQ, "sha": fromSHA}
 	resp["to"] = map[string]string{"ref": toQ, "sha": toSHA}
@@ -721,14 +826,15 @@ func apiPostStatus(w http.ResponseWriter, r *http.Request) {
 // and their tagger; lightweight tags have null notes and fall back to the
 // target commit's author and date.
 type releaseMeta struct {
-	Tag       string      `json:"tag"`
-	Name      string      `json:"name"`
-	Notes     *string     `json:"notes"`
-	Annotated bool        `json:"annotated"`
-	Tagger    *signature  `json:"tagger,omitempty"`
-	Date      time.Time   `json:"date"`
-	TargetSHA string      `json:"targetSha"`
-	Assets    []assetMeta `json:"assets"`
+	Tag       string         `json:"tag"`
+	Name      string         `json:"name"`
+	Notes     *string        `json:"notes"`
+	Annotated bool           `json:"annotated"`
+	Tagger    *signature     `json:"tagger,omitempty"`
+	Date      time.Time      `json:"date"`
+	TargetSHA string         `json:"targetSha"`
+	Assets    []assetMeta    `json:"assets"`
+	Signature *signatureMeta `json:"signature,omitempty"`
 }
 
 // apiReleases lists the repo's tags as releases, newest first.
@@ -749,6 +855,14 @@ func apiReleases(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	dataPath := config.FromContext(r.Context()).DataPath
+	var si *signerIndex
+	if len(tags) > 0 {
+		if si, err = buildSignerIndex(r.Context()); err != nil {
+			log.Error("api: failed to build signer index", "err", err)
+			si = nil
+		}
+		defer si.close()
+	}
 	out := make([]releaseMeta, 0, len(tags))
 	for _, t := range tags {
 		m := releaseMeta{
@@ -758,6 +872,11 @@ func apiReleases(w http.ResponseWriter, r *http.Request) {
 			Date:      t.When,
 			TargetSHA: t.TargetSHA,
 			Assets:    listAssets(dataPath, rp.Name(), t.Name),
+		}
+		if si != nil && t.Annotated {
+			if sig, err := gr.TagSignature(si.file, t.Name); err == nil {
+				m.Signature = si.meta(sig)
+			}
 		}
 		if t.Annotated {
 			notes := t.Message

@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link } from 'react-router-dom'
 import { useReleases } from '../../lib/queries'
 import type { Release } from '../../lib/schemas'
-import { Badge, Empty, ErrorState, formatBytes, relativeTime, Spinner } from '../ui'
+import { Badge, Empty, ErrorState, formatBytes, relativeTime, SignaturePill, Spinner } from '../ui'
 import Markdown from '../Markdown'
 
 function downloadUrl(repo: string, tag: string, format: 'tar.gz' | 'zip'): string {
@@ -24,6 +24,7 @@ function ReleaseCard({ repo, release }: { repo: string; release: Release }) {
             {release.name}
           </span>
           {!release.annotated && <Badge>lightweight tag</Badge>}
+          <SignaturePill sig={release.signature} />
           <span className="text-xs text-neutral-400">
             {release.tagger ? `${release.tagger.name} · ` : ''}
             {relativeTime(release.date)} ·{' '}

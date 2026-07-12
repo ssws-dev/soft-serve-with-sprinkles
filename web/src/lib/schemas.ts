@@ -31,6 +31,13 @@ const signatureSchema = z.object({
   when: z.string(),
 })
 
+export const signatureMetaSchema = z.object({
+  present: z.boolean(),
+  verified: z.boolean(),
+  signer: z.string().optional(),
+})
+export type SignatureMeta = z.infer<typeof signatureMetaSchema>
+
 export const commitMetaSchema = z.object({
   sha: z.string(),
   shortSha: z.string(),
@@ -39,6 +46,7 @@ export const commitMetaSchema = z.object({
   message: z.string(),
   summary: z.string(),
   when: z.string(),
+  signature: signatureMetaSchema.nullish(),
 })
 export type CommitMeta = z.infer<typeof commitMetaSchema>
 
@@ -216,6 +224,7 @@ export const releaseSchema = z.object({
   date: z.string(),
   targetSha: z.string(),
   assets: z.array(releaseAssetSchema).default([]),
+  signature: signatureMetaSchema.nullish(),
 })
 export type Release = z.infer<typeof releaseSchema>
 

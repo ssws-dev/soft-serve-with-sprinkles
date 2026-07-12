@@ -1,7 +1,7 @@
 import { useNavigate } from 'react-router-dom'
 import { useCommit } from '../../lib/queries'
 import { useListNav } from '../../lib/useKeyboardNav'
-import { cx, ErrorState, relativeTime, Spinner } from '../ui'
+import { cx, ErrorState, relativeTime, SignaturePill, Spinner } from '../ui'
 import KeyboardHelp from '../KeyboardHelp'
 import DiffView from '../DiffView'
 import { StatusList } from './CommitStatus'
@@ -54,6 +54,7 @@ export default function CommitView({
               <code className="rounded bg-neutral-100 px-1.5 py-0.5 text-neutral-500">
                 {c.data.commit.sha.slice(0, 10)}
               </code>
+              <SignaturePill sig={c.data.commit.signature} />
               <span>·</span>
               <span className="text-green-700">+{c.data.stats.additions}</span>
               <span className="text-red-700">−{c.data.stats.deletions}</span>

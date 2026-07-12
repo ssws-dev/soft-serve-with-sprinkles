@@ -26,6 +26,35 @@ export function Empty({ children }: { children: ReactNode }) {
   return <div className="py-12 text-center text-sm text-neutral-400">{children}</div>
 }
 
+// SignaturePill renders a commit/tag signature verdict: green "Verified"
+// when the signature checked out against a registered user key, a muted
+// "Signed" when a signature exists but couldn't be attributed.
+export function SignaturePill({
+  sig,
+}: {
+  sig?: { present: boolean; verified: boolean; signer?: string } | null
+}) {
+  if (!sig?.present) return null
+  if (sig.verified) {
+    return (
+      <span
+        title={sig.signer ? `Signed by ${sig.signer}'s registered key` : 'Verified signature'}
+        className="inline-flex items-center gap-1 rounded-full bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700 ring-1 ring-inset ring-green-200"
+      >
+        ✓ Verified
+      </span>
+    )
+  }
+  return (
+    <span
+      title="Signed, but not by a key registered with this server"
+      className="inline-flex items-center rounded-full bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-500 ring-1 ring-inset ring-neutral-200"
+    >
+      Signed
+    </span>
+  )
+}
+
 type Tone = 'neutral' | 'raspberry' | 'pistachio'
 
 export function Badge({ children, tone = 'neutral' }: { children: ReactNode; tone?: Tone }) {

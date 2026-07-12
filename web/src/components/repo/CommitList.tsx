@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import { useLog } from '../../lib/queries'
 import { useListNav } from '../../lib/useKeyboardNav'
-import { cx, Empty, ErrorState, relativeTime, Spinner } from '../ui'
+import { cx, Empty, ErrorState, relativeTime, SignaturePill, Spinner } from '../ui'
 import KeyboardHelp from '../KeyboardHelp'
 import { StatusGlyph } from './CommitStatus'
 
@@ -60,6 +60,7 @@ export default function CommitList({ repo, refName }: { repo: string; refName: s
                 </div>
               </div>
               <span className="flex shrink-0 items-center gap-2">
+                <SignaturePill sig={c.signature} />
                 <StatusGlyph repo={repo} sha={c.sha} />
                 <code className="rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">
                   {c.shortSha}
