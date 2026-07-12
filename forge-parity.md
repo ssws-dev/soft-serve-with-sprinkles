@@ -228,7 +228,12 @@ library against a bare repo"):
   `pre-receive.d/`) rejects pushes to protected refs unless the statuses API reports green for
   the tip — or, for `--no-ff` merge commits, its merged-in parent. Verified; setup in
   [ci.md](ci.md) § Branch protection. The "CI must pass to merge" gate without PR machinery.
-- **Reviews** — spike done 2026-07-11, **verdict: go**.
+- **Reviews** — ✅ shipped read-only. `pkg/gitappraise` (fingerprint-cached reads, shaped after
+  `pkg/gitbug`), `GET /api/v1/repos/{repo}/reviews[?state=open|submitted|all]` +
+  `/reviews/{revision}`, and two UI surfaces: the full thread (state/verdict badges, nested
+  comments with inline-location tags, `git appraise` footer) on the reviewed commit's page, and
+  a banner on the compare view when a review requests exactly that comparison. Writing stays in
+  git-appraise's CLI. Spike findings (2026-07-11, verdict go) below:
   [git-appraise](https://github.com/google/git-appraise) stores code review in git notes
   (`refs/notes/devtools/{reviews,discuss,ci,analyses}`) the way git-bug stores issues.
   Findings:

@@ -5,6 +5,7 @@ import { cx, ErrorState, relativeTime, Spinner } from '../ui'
 import KeyboardHelp from '../KeyboardHelp'
 import DiffView from '../DiffView'
 import { StatusList } from './CommitStatus'
+import ReviewThread from './ReviewThread'
 
 const HELP: [string, string][] = [
   ['h / ←', 'back to commits'],
@@ -63,6 +64,8 @@ export default function CommitView({
           </div>
 
           <StatusList repo={repo} sha={sha} />
+
+          <ReviewThread repo={repo} revision={sha} />
 
           {c.data.files.length > 0 && (
             <div className="overflow-hidden rounded-xl border border-black/5 bg-white">

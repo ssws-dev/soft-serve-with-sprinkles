@@ -240,8 +240,12 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
 - [x] **Phase 8** — Compare view: `GET /api/v1/repos/{repo}/compare?from=&to=` (commits between
   + merge-base three-dot diff in the `/commit` shape, truncation flags) and a Compare tab in the
   web UI (ref pickers with swap, commit list, shared diff viewer, shareable URLs).
-- [ ] **Phases 9+** — Forge parity, remainder: (parked) PR-workflow exploration. See
-  [forge-parity.md](forge-parity.md).
+- [x] **Phase 9** — PR-shaped things without PR machinery: **branch protection**
+  (`scripts/pre-receive-require-ci.sh` — pushes to protected refs require green CI via the
+  statuses API) and **git-appraise code reviews rendered read-only** (`pkg/gitappraise`,
+  `/reviews` API, thread on the commit page + banner on the compare view). Merging stays
+  `git merge && git push` by design. See [forge-parity.md](forge-parity.md) § PR-shaped things.
+- [ ] **Phases 10+** — remainder: a copyable merge-command affordance on the compare view.
 
 ---
 

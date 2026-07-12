@@ -11,6 +11,8 @@ import {
   readmeSchema,
   refsSchema,
   releasesSchema,
+  reviewSchema,
+  reviewsSchema,
   repoMetaSchema,
   reposSchema,
   treeSchema,
@@ -81,6 +83,23 @@ export function useIssues(repo: string, state: 'open' | 'closed' | 'all', enable
     queryKey: ['issues', repo, state],
     queryFn: () => apiGet(repoUrl(repo, '/issues', { state }), issuesSchema),
     enabled: enabled && repo.length > 0,
+  })
+}
+
+export function useReviews(repo: string, state: 'open' | 'submitted' | 'all', enabled = true) {
+  return useQuery({
+    queryKey: ['reviews', repo, state],
+    queryFn: () => apiGet(repoUrl(repo, '/reviews', { state }), reviewsSchema),
+    enabled: enabled && repo.length > 0,
+  })
+}
+
+export function useReview(repo: string, revision: string) {
+  return useQuery({
+    queryKey: ['review', repo, revision],
+    queryFn: () => apiGet(repoUrl(repo, `/reviews/${revision}`), reviewSchema),
+    enabled: repo.length > 0 && revision.length > 0,
+    retry: false, // a 404 (commit without a review) is a normal, expected outcome
   })
 }
 

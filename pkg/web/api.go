@@ -19,6 +19,7 @@ import (
 	"github.com/charmbracelet/soft-serve/pkg/config"
 	"github.com/charmbracelet/soft-serve/pkg/db"
 	"github.com/charmbracelet/soft-serve/pkg/db/models"
+	"github.com/charmbracelet/soft-serve/pkg/gitappraise"
 	"github.com/charmbracelet/soft-serve/pkg/gitbug"
 	"github.com/charmbracelet/soft-serve/pkg/proto"
 	"github.com/charmbracelet/soft-serve/pkg/store"
@@ -60,6 +61,8 @@ func APIController(_ context.Context, r *mux.Router) {
 	s.HandleFunc("/repos/{repo:.*}/commit", apiCommit).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/refs", apiRefs).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/compare", apiCompare).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/reviews/{rev:[0-9a-fA-F]+}", apiReview).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/reviews", apiReviews).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}", apiGetRepo).Methods(http.MethodGet)
 
 	s.PathPrefix("/").HandlerFunc(apiNotFound)
@@ -895,6 +898,78 @@ type issueListItem struct {
 	CreatedAt    time.Time `json:"createdAt"`
 	LastEditedAt time.Time `json:"lastEdited"`
 	CommentCount int       `json:"commentCount"`
+}
+
+// apiReviews lists the repo's git-appraise code reviews (read from
+// refs/notes/devtools/*). A repo without review data returns an empty list,
+// not an error.
+func apiReviews(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	state := r.URL.Query().Get("state")
+	if state == "" {
+		state = "open"
+	}
+	if state != "open" && state != "submitted" && state != "all" {
+		apiError(w, http.StatusBadRequest, "state must be open, submitted, or all")
+		return
+	}
+	reviews, err := gitappraise.Reviews(gr.Path)
+	if err != nil {
+		log.Error("api: failed to read git-appraise reviews", "repo", rp.Name(), "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to read reviews")
+		return
+	}
+	open, submitted := 0, 0
+	out := []gitappraise.Review{}
+	for _, rv := range reviews {
+		if rv.State == "submitted" {
+			submitted++
+		} else {
+			open++
+		}
+		if state != "all" && rv.State != state {
+			continue
+		}
+		rv.Comments = nil // list view carries counts, not threads
+		out = append(out, rv)
+	}
+	apiJSON(w, http.StatusOK, map[string]any{
+		"state":     state,
+		"open":      open,
+		"submitted": submitted,
+		"reviews":   out,
+	})
+}
+
+// apiReview returns one review thread by reviewed-commit SHA or unique
+// prefix.
+func apiReview(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	rv, found, err := gitappraise.Get(gr.Path, strings.ToLower(mux.Vars(r)["rev"]))
+	if err != nil {
+		log.Error("api: failed to read git-appraise review", "repo", rp.Name(), "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to read review")
+		return
+	}
+	if !found {
+		apiError(w, http.StatusNotFound, "review not found")
+		return
+	}
+	apiJSON(w, http.StatusOK, rv)
 }
 
 // apiIssues lists the repo's git-bug issues (read from refs/bugs/*). A repo

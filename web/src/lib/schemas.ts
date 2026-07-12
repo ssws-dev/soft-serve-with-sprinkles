@@ -142,6 +142,42 @@ export const commitStatusesSchema = z.object({
   statuses: z.array(commitStatusSchema),
 })
 
+export const reviewStateSchema = z.enum(['open', 'submitted'])
+
+export const reviewCommentSchema = z.object({
+  author: z.string(),
+  body: z.string(),
+  createdAt: z.string(),
+  depth: z.number(),
+  location: z.string().optional(),
+  resolved: z.boolean().nullish(),
+})
+export type ReviewComment = z.infer<typeof reviewCommentSchema>
+
+export const reviewSchema = z.object({
+  revision: z.string(),
+  shortRevision: z.string(),
+  summary: z.string(),
+  description: z.string(),
+  requester: z.string(),
+  reviewers: z.array(z.string()).optional(),
+  reviewRef: z.string(),
+  targetRef: z.string(),
+  state: reviewStateSchema,
+  verdict: z.union([z.enum(['approved', 'rejected']), z.literal('')]),
+  createdAt: z.string(),
+  commentCount: z.number(),
+  comments: z.array(reviewCommentSchema).optional(),
+})
+export type Review = z.infer<typeof reviewSchema>
+
+export const reviewsSchema = z.object({
+  state: z.string(),
+  open: z.number(),
+  submitted: z.number(),
+  reviews: z.array(reviewSchema),
+})
+
 const compareSideSchema = z.object({
   ref: z.string(),
   sha: z.string(),

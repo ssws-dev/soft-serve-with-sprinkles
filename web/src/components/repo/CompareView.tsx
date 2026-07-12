@@ -3,6 +3,7 @@ import { useCompare } from '../../lib/queries'
 import { cx, Empty, ErrorState, relativeTime, Spinner } from '../ui'
 import DiffView from '../DiffView'
 import RefSelect from './RefSelect'
+import { CompareReviews } from './ReviewThread'
 
 // CompareView diffs two refs — the read half of a PR. The comparison is
 // GitHub-style: commits unique to `to`, diffed against the merge base.
@@ -58,6 +59,8 @@ export default function CompareView({
               </>
             )}
           </div>
+
+          <CompareReviews repo={repo} from={from} to={to} />
 
           {cmp.data.totalCommits === 0 && cmp.data.files.length === 0 && (
             <Empty>
