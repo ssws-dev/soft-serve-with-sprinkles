@@ -43,6 +43,18 @@ func ciNoteFixture(t *testing.T) (string, string) {
 func TestMirrorCINote(t *testing.T) {
 	dir, sha := ciNoteFixture(t)
 
+	// Simulate the production server: an OS user with no git identity
+	// configured anywhere. The mirror must pin its own committer identity
+	// (this is exactly what broke on the first deploy).
+	t.Setenv("GIT_CONFIG_GLOBAL", "/dev/null")
+	t.Setenv("GIT_CONFIG_SYSTEM", "/dev/null")
+	t.Setenv("GIT_AUTHOR_NAME", "")
+	t.Setenv("GIT_AUTHOR_EMAIL", "")
+	t.Setenv("GIT_COMMITTER_NAME", "")
+	t.Setenv("GIT_COMMITTER_EMAIL", "")
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("EMAIL", "")
+
 	if err := mirrorCINote(dir, sha, "sprinkle-runner", "success", "http://ci/runs/1"); err != nil {
 		t.Fatal(err)
 	}

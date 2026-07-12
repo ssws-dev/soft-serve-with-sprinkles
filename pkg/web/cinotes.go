@@ -11,13 +11,17 @@ import (
 	"strconv"
 	"time"
 
-	garepo "github.com/google/git-appraise/repository"
+	"github.com/aymanbagabas/git-module"
 	"github.com/google/git-appraise/review/ci"
 )
 
 // mirrorCINote appends a git-appraise CI report for sha to the repository at
 // repoPath. state is one of success/failure/error; git-appraise only models
 // success and failure, so error maps to failure.
+//
+// The append is run directly (not via git-appraise's AppendNote) so the
+// committer identity can be pinned — the server's OS user typically has no
+// gitconfig, and `git notes append` refuses to run without an identity.
 func mirrorCINote(repoPath, sha, statusContext, state, targetURL string) error {
 	status := ci.StatusSuccess
 	if state != "success" {
@@ -32,9 +36,11 @@ func mirrorCINote(repoPath, sha, statusContext, state, targetURL string) error {
 	if err != nil {
 		return err
 	}
-	repo, err := garepo.NewGitRepo(repoPath)
-	if err != nil {
-		return err
-	}
-	return repo.AppendNote(ci.Ref, sha, note)
+	_, err = git.NewCommand("notes", "--ref", ci.Ref, "append", "-m", string(note), "--end-of-options", sha).
+		AddEnvs(
+			"GIT_AUTHOR_NAME=Soft Serve", "GIT_AUTHOR_EMAIL=soft-serve@localhost",
+			"GIT_COMMITTER_NAME=Soft Serve", "GIT_COMMITTER_EMAIL=soft-serve@localhost",
+		).
+		RunInDirWithTimeout(0, repoPath)
+	return err
 }
