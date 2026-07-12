@@ -245,7 +245,9 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
   statuses API) and **git-appraise code reviews rendered read-only** (`pkg/gitappraise`,
   `/reviews` API, thread on the commit page + banner on the compare view). Merging stays
   `git merge && git push` by design. See [forge-parity.md](forge-parity.md) § PR-shaped things.
-- [ ] **Phases 10+** — remainder: a copyable merge-command affordance on the compare view.
+- [x] **Phase 10** — merge-command affordance on the compare view: copyable
+  `git fetch && git checkout && git merge --no-ff && git push` when both sides are named
+  branches — the terminal-native stand-in for a merge button. **forge-parity.md is fully executed.**
 
 ---
 

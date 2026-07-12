@@ -1,12 +1,31 @@
 import { Link } from 'react-router-dom'
-import { useCompare } from '../../lib/queries'
-import { cx, Empty, ErrorState, relativeTime, Spinner } from '../ui'
+import { useCompare, useRefs } from '../../lib/queries'
+import { CopyButton, cx, Empty, ErrorState, relativeTime, Spinner } from '../ui'
 import DiffView from '../DiffView'
 import RefSelect from './RefSelect'
 import { CompareReviews } from './ReviewThread'
 
 // CompareView diffs two refs — the read half of a PR. The comparison is
 // GitHub-style: commits unique to `to`, diffed against the merge base.
+// MergeCommand offers the terminal path for "merge `to` into `from`" — the
+// deliberate substitute for a merge button: nothing happens server-side, and
+// the pre-receive CI gate (ci.md § Branch protection) checks the pushed
+// result. Rendered only when both sides are named branches.
+function MergeCommand({ repo, from, to }: { repo: string; from: string; to: string }) {
+  const refs = useRefs(repo)
+  const isBranch = (name: string) => (refs.data?.branches ?? []).some((b) => b.name === name)
+  if (!isBranch(from) || !isBranch(to) || from === to) return null
+  const cmd = `git fetch origin && git checkout ${from} && git merge --no-ff origin/${to} && git push`
+
+  return (
+    <div className="flex flex-wrap items-center gap-2 rounded-xl border border-dashed border-black/10 px-4 py-3 text-xs text-neutral-500">
+      <span>Merge on your machine:</span>
+      <code className="rounded bg-neutral-100 px-2 py-1 text-neutral-600">{cmd}</code>
+      <CopyButton value={cmd} />
+    </div>
+  )
+}
+
 export default function CompareView({
   repo,
   from,
@@ -61,6 +80,8 @@ export default function CompareView({
           </div>
 
           <CompareReviews repo={repo} from={from} to={to} />
+
+          {cmp.data.totalCommits > 0 && <MergeCommand repo={repo} from={from} to={to} />}
 
           {cmp.data.totalCommits === 0 && cmp.data.files.length === 0 && (
             <Empty>
