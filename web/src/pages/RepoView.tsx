@@ -1,6 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout'
-import { useRepo } from '../lib/queries'
+import { useRefs, useRepo } from '../lib/queries'
 import { CopyButton, cx, ErrorState, Spinner } from '../components/ui'
 import RefSelect from '../components/repo/RefSelect'
 import FileBrowser from '../components/repo/FileBrowser'
@@ -11,6 +11,7 @@ import IssuesList from '../components/repo/IssuesList'
 import IssueThread from '../components/repo/IssueThread'
 import ReleasesList from '../components/repo/ReleasesList'
 import CompareView from '../components/repo/CompareView'
+import WikiView from '../components/repo/WikiView'
 
 export default function RepoView() {
   const params = useParams()
@@ -30,6 +31,10 @@ export default function RepoView() {
   const issueId = sp.get('issue') ?? ''
   const compareFrom = sp.get('from') || defaultBranch
   const compareTo = sp.get('to') || refName
+  const refsQuery = useRefs(repo)
+  const hasWiki = (refsQuery.data?.branches ?? []).some((b) => b.name === 'wiki')
+  const onWikiTab = sp.get('tab') === 'wiki'
+  const wikiPage = sp.get('page') ?? ''
 
   const navigate = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(sp)
@@ -131,6 +136,17 @@ export default function RepoView() {
             >
               Releases
             </button>
+            {hasWiki && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate({ tab: 'wiki', sha: null, blob: null, path: null, issue: null })
+                }
+                className={tabClass(onWikiTab)}
+              >
+                Wiki
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>
@@ -142,7 +158,14 @@ export default function RepoView() {
             </button>
           </div>
 
-          {onCompareTab ? (
+          {onWikiTab ? (
+            <WikiView
+              repo={repo}
+              page={wikiPage}
+              sshUrl={sshUrl}
+              onNavigate={(page) => navigate({ page })}
+            />
+          ) : onCompareTab ? (
             <CompareView
               repo={repo}
               from={compareFrom}

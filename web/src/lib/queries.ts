@@ -13,6 +13,7 @@ import {
   releasesSchema,
   reviewSchema,
   reviewsSchema,
+  wikiSchema,
   repoMetaSchema,
   reposSchema,
   treeSchema,
@@ -83,6 +84,15 @@ export function useIssues(repo: string, state: 'open' | 'closed' | 'all', enable
     queryKey: ['issues', repo, state],
     queryFn: () => apiGet(repoUrl(repo, '/issues', { state }), issuesSchema),
     enabled: enabled && repo.length > 0,
+  })
+}
+
+export function useWiki(repo: string, page: string, enabled = true) {
+  return useQuery({
+    queryKey: ['wiki', repo, page],
+    queryFn: () => apiGet(repoUrl(repo, '/wiki', { page }), wikiSchema),
+    enabled: enabled && repo.length > 0,
+    retry: false, // no wiki branch is a normal, expected outcome
   })
 }
 

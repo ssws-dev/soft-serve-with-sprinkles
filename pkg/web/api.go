@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"os"
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -66,6 +67,7 @@ func APIController(_ context.Context, r *mux.Router) {
 	s.HandleFunc("/repos/{repo:.*}/compare", apiCompare).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/reviews/{rev:[0-9a-fA-F]+}", apiReview).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/reviews", apiReviews).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/wiki", apiWiki).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}", apiGetRepo).Methods(http.MethodGet)
 
 	s.PathPrefix("/").HandlerFunc(apiNotFound)
@@ -628,6 +630,81 @@ func apiTree(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	apiJSON(w, http.StatusOK, map[string]any{"ref": ref.Name().Short(), "path": p, "entries": out})
+}
+
+// apiWiki serves pages from the repo's wiki branch — the Gollum/GitHub
+// convention: markdown files on a branch named "wiki", Home.md as the index.
+// Repos without a wiki branch 404; writing is a git push to the branch.
+func apiWiki(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	ref, err := gr.ResolveRef("wiki")
+	if err != nil {
+		apiError(w, http.StatusNotFound, "repository has no wiki branch")
+		return
+	}
+	tree, err := gr.Tree(ref)
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to read wiki tree")
+		return
+	}
+	entries, err := tree.Entries()
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to read wiki tree")
+		return
+	}
+	pages := []string{}
+	for _, e := range entries {
+		if !e.IsTree() && strings.HasSuffix(e.Name(), ".md") {
+			pages = append(pages, strings.TrimSuffix(e.Name(), ".md"))
+		}
+	}
+	sort.Strings(pages)
+
+	page := strings.TrimSpace(r.URL.Query().Get("page"))
+	explicit := page != ""
+	if page == "" {
+		page = "Home"
+	}
+	if !validAssetSegment(page) {
+		apiError(w, http.StatusBadRequest, "invalid page name")
+		return
+	}
+	entry, err := tree.TreeEntry(page + ".md")
+	if err != nil || entry.IsTree() {
+		switch {
+		case explicit:
+			apiError(w, http.StatusNotFound, "wiki page not found")
+			return
+		case len(pages) == 0:
+			// wiki branch exists but holds no pages yet
+			apiJSON(w, http.StatusOK, map[string]any{"pages": pages, "page": "", "markdown": ""})
+			return
+		default:
+			// no Home.md — fall back to the first page
+			page = pages[0]
+			if entry, err = tree.TreeEntry(page + ".md"); err != nil {
+				apiError(w, http.StatusInternalServerError, "failed to read wiki page")
+				return
+			}
+		}
+	}
+	content, err := entry.File().Contents()
+	if err != nil {
+		apiError(w, http.StatusInternalServerError, "failed to read wiki page")
+		return
+	}
+	apiJSON(w, http.StatusOK, map[string]any{
+		"pages":    pages,
+		"page":     page,
+		"markdown": string(content),
+	})
 }
 
 func apiBlob(w http.ResponseWriter, r *http.Request) {

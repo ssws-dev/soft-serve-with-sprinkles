@@ -150,6 +150,13 @@ export const commitStatusesSchema = z.object({
   statuses: z.array(commitStatusSchema),
 })
 
+export const wikiSchema = z.object({
+  pages: z.array(z.string()),
+  page: z.string(),
+  markdown: z.string(),
+})
+export type Wiki = z.infer<typeof wikiSchema>
+
 export const reviewStateSchema = z.enum(['open', 'submitted'])
 
 export const reviewCommentSchema = z.object({
