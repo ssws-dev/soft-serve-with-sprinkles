@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BrowserRouter, Route, Routes } from 'react-router-dom'
 import { AuthProvider } from './lib/auth'
+import { ThemeProvider } from './lib/theme'
 import './index.css'
 import Home from './pages/Home'
 import NotFound from './pages/NotFound'
@@ -26,19 +27,21 @@ const queryClient = new QueryClient({
 createRoot(root).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <BrowserRouter>
-          <Suspense
-            fallback={<div className="p-10 text-center text-sm text-neutral-400">Loading…</div>}
-          >
-            <Routes>
-              <Route path="/" element={<Home />} />
-              <Route path="/r/*" element={<RepoView />} />
-              <Route path="*" element={<NotFound />} />
-            </Routes>
-          </Suspense>
-        </BrowserRouter>
-      </AuthProvider>
+      <ThemeProvider>
+        <AuthProvider>
+          <BrowserRouter>
+            <Suspense
+              fallback={<div className="p-10 text-center text-sm text-neutral-400">Loading…</div>}
+            >
+              <Routes>
+                <Route path="/" element={<Home />} />
+                <Route path="/r/*" element={<RepoView />} />
+                <Route path="*" element={<NotFound />} />
+              </Routes>
+            </Suspense>
+          </BrowserRouter>
+        </AuthProvider>
+      </ThemeProvider>
     </QueryClientProvider>
   </StrictMode>,
 )

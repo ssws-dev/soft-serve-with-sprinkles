@@ -1,4 +1,5 @@
 import { Highlight, themes } from 'prism-react-renderer'
+import { useTheme } from '../lib/theme'
 import { languageFor } from '../lib/lang'
 import { cx } from './ui'
 
@@ -65,10 +66,21 @@ function parseDiff(patch: string): Row[] {
 
 const signCol = 'w-6 shrink-0 select-none text-center'
 
-function CodeRows({ language, lines }: { language: string | null; lines: { sign: Sign; text: string }[] }) {
+function CodeRows({
+  language,
+  lines,
+}: {
+  language: string | null
+  lines: { sign: Sign; text: string }[]
+}) {
+  const { theme } = useTheme()
   const code = lines.map((l) => l.text).join('\n')
   return (
-    <Highlight code={code} language={language ?? 'text'} theme={themes.github}>
+    <Highlight
+      code={code}
+      language={language ?? 'text'}
+      theme={theme === 'dark' ? themes.gruvboxMaterialDark : themes.github}
+    >
       {({ tokens, getTokenProps }) => (
         <>
           {tokens.map((lineTokens, i) => {
@@ -76,7 +88,11 @@ function CodeRows({ language, lines }: { language: string | null; lines: { sign:
             return (
               <div
                 key={i}
-                className={cx('flex', s === '+' && 'bg-pistachio/10', s === '-' && 'bg-raspberry/10')}
+                className={cx(
+                  'flex',
+                  s === '+' && 'bg-pistachio/10',
+                  s === '-' && 'bg-raspberry/10',
+                )}
               >
                 <span
                   className={cx(

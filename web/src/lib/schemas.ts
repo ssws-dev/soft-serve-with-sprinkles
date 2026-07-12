@@ -262,3 +262,8 @@ export const userSchema = z.object({
   invalid: z.boolean().optional(),
 })
 export type CurrentUser = z.infer<typeof userSchema>
+
+export const instanceMetaSchema = z.object({
+  name: z.string(),
+})
+export type InstanceMeta = z.infer<typeof instanceMetaSchema>

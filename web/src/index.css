@@ -7,7 +7,83 @@
   --color-raspberry: #e0457b;
   --color-pistachio: #88c057;
   --color-blueberry: #4f9ddb;
+  /* Modal scrim — deliberately NOT --color-black, which flips light in dark
+     mode for hairline borders; the scrim must stay dark in both themes. */
+  --color-scrim: #201612;
   --font-sans: 'Inter', ui-sans-serif, system-ui, -apple-system, sans-serif;
+}
+
+/* Dark mode: the same semantic tokens, re-mixed as the after-dark dessert
+   case — chocolate surfaces, latte neutrals, the fruit accents brightened a
+   step for contrast. Components keep using bg-cream / text-neutral-800 /
+   border-black/5 etc.; only what those resolve to changes. Toggled by
+   data-theme on <html> (set pre-paint in index.html, owned by lib/theme.tsx). */
+[data-theme='dark'] {
+  color-scheme: dark;
+
+  --color-cream: #171210; /* page: dark chocolate */
+  --color-vanilla: #271d12; /* warm fill */
+  --color-raspberry: #f0679b;
+  --color-pistachio: #9ed36e;
+  --color-blueberry: #6fb3e8;
+
+  --color-white: #201a15; /* cards float a shade above the page */
+  --color-black: #f5eee2; /* border-black/5 → warm light hairlines */
+
+  --color-neutral-50: #261f19;
+  --color-neutral-100: #2e261e;
+  --color-neutral-200: #3c3229;
+  --color-neutral-300: #52463a;
+  --color-neutral-400: #8b7d6b;
+  --color-neutral-500: #a4957f;
+  --color-neutral-600: #bfae96;
+  --color-neutral-700: #d6c6ad;
+  --color-neutral-800: #eadcc4;
+  --color-neutral-900: #f6ecd9;
+
+  /* status hues, re-tuned for dark surfaces */
+  --color-green-50: #16251b;
+  --color-green-200: #2e4d38;
+  --color-green-700: #86cf96;
+  --color-red-50: #2b1815;
+  --color-red-200: #59322d;
+  --color-red-600: #ea8a80;
+  --color-red-700: #ea8a80;
+  --color-emerald-50: #12241d;
+  --color-emerald-200: #2c4c41;
+  --color-emerald-500: #37b586;
+  --color-emerald-600: #5cc9a1;
+  --color-emerald-700: #5cc9a1;
+  --color-amber-50: #291e0d;
+  --color-amber-200: #554213;
+  --color-amber-500: #dba845;
+  --color-amber-800: #e7c37b;
+  --color-violet-500: #a18ae8;
+}
+
+/* Markdown (typography plugin) — remap the prose palette onto the flipped
+   neutrals, and keep code blocks darker than the page instead of inheriting
+   the light-mode near-black-on-light inversion. */
+[data-theme='dark'] .prose {
+  --tw-prose-body: var(--color-neutral-700);
+  --tw-prose-headings: var(--color-neutral-900);
+  --tw-prose-lead: var(--color-neutral-600);
+  --tw-prose-links: var(--color-raspberry);
+  --tw-prose-bold: var(--color-neutral-900);
+  --tw-prose-counters: var(--color-neutral-500);
+  --tw-prose-bullets: var(--color-neutral-400);
+  --tw-prose-hr: var(--color-neutral-200);
+  --tw-prose-quotes: var(--color-neutral-800);
+  --tw-prose-quote-borders: var(--color-neutral-300);
+  --tw-prose-captions: var(--color-neutral-500);
+  --tw-prose-code: var(--color-neutral-900);
+  --tw-prose-th-borders: var(--color-neutral-300);
+  --tw-prose-td-borders: var(--color-neutral-200);
+}
+
+[data-theme='dark'] .prose pre {
+  background-color: #100d0a;
+  color: var(--color-neutral-800);
 }
 
 html,

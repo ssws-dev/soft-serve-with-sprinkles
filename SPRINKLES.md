@@ -253,6 +253,11 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
   management), a **Wiki tab** (markdown pages on a `wiki` branch, Gollum-style), and **CI notes
   mirroring** (final commit statuses appended to `refs/notes/devtools/ci`, git-appraise's format,
   so CI verdicts travel with clones; `statuses.mirror_ci_notes` to disable).
+- [x] **Phase 12** — instance chrome: a **dark mode toggle** (the same ice-cream palette re-mixed
+  as chocolate via CSS-variable overrides on `[data-theme=dark]`; persisted, defaults to the OS
+  preference, syntax highlighting switches themes with it) and a **per-instance name chip** in the
+  header (`GET /api/v1/meta` serves the config's `name:`; set it per server to tell a public forge
+  from an internal one at a glance — it lands in the tab title too).
 
 ---
 

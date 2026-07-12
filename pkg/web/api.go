@@ -37,13 +37,17 @@ import (
 // never shadowed by the SPA matcher or the greedy git routes. Reads are
 // anonymous: an endpoint only returns data for a repository that the server's
 // anon-access policy lets an unauthenticated user read (a Bearer access token
-// widens that to the token owner's repos). The one write endpoint — commit
-// statuses — requires a token with write access to the repo.
+// widens that to the token owner's repos). The write endpoints — commit
+// statuses and release-asset upload — require a token with write access to
+// the repo.
 func APIController(_ context.Context, r *mux.Router) {
 	s := r.PathPrefix("/api/v1").Subrouter()
 
 	// Who am I (access-token auth) — drives the web UI's sign-in state.
 	s.HandleFunc("/user", apiCurrentUser).Methods(http.MethodGet)
+
+	// Instance facts for the web UI chrome (server name from the config).
+	s.HandleFunc("/meta", apiMeta).Methods(http.MethodGet)
 
 	// Verb routes are registered before the bare repo route; the repo name is
 	// the greedy segment and ref/path/sha travel as query params so they may
@@ -89,6 +93,14 @@ func apiError(w http.ResponseWriter, status int, msg string) {
 
 func apiNotFound(w http.ResponseWriter, _ *http.Request) {
 	apiError(w, http.StatusNotFound, "not found")
+}
+
+// apiMeta reports instance-level facts the web UI renders in its chrome —
+// the server name from the config, so different instances can be told apart
+// at a glance (e.g. a public forge vs an internal one).
+func apiMeta(w http.ResponseWriter, r *http.Request) {
+	cfg := config.FromContext(r.Context())
+	apiJSON(w, http.StatusOK, map[string]string{"name": cfg.Name})
 }
 
 // authedUser returns the user authenticated by the request's access token

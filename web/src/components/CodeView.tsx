@@ -1,5 +1,6 @@
 import { Highlight, themes } from 'prism-react-renderer'
 import { languageFor } from '../lib/lang'
+import { useTheme } from '../lib/theme'
 
 // Files larger than this render without highlighting to stay responsive.
 const MAX_HIGHLIGHT = 200_000
@@ -10,6 +11,7 @@ const gutter =
   'sticky left-0 w-12 shrink-0 select-none border-r border-black/5 bg-white px-3 text-right text-neutral-300'
 
 export default function CodeView({ content, filename }: { content: string; filename: string }) {
+  const { theme } = useTheme()
   const code = content.replace(/\n$/, '')
   const lang = languageFor(filename)
 
@@ -27,7 +29,11 @@ export default function CodeView({ content, filename }: { content: string; filen
   }
 
   return (
-    <Highlight code={code} language={lang} theme={themes.github}>
+    <Highlight
+      code={code}
+      language={lang}
+      theme={theme === 'dark' ? themes.gruvboxMaterialDark : themes.github}
+    >
       {({ tokens, getTokenProps }) => (
         <div className={wrapper}>
           {tokens.map((line, i) => (

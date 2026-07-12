@@ -14,6 +14,7 @@ import {
   reviewSchema,
   reviewsSchema,
   wikiSchema,
+  instanceMetaSchema,
   repoMetaSchema,
   reposSchema,
   treeSchema,
@@ -144,5 +145,13 @@ export function useReadme(repo: string, ref: string) {
     queryFn: () => apiGet(repoUrl(repo, '/readme', { ref }), readmeSchema),
     enabled: repo.length > 0,
     retry: false, // a 404 (no README) is a normal, expected outcome
+  })
+}
+
+export function useInstanceMeta() {
+  return useQuery({
+    queryKey: ['instance-meta'],
+    queryFn: () => apiGet('/meta', instanceMetaSchema),
+    staleTime: Infinity,
   })
 }
