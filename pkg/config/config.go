@@ -146,6 +146,14 @@ type ReleasesConfig struct {
 	MaxAssetSize int64 `env:"MAX_ASSET_SIZE" yaml:"max_asset_size"`
 }
 
+// StatusesConfig is the configuration for commit statuses.
+type StatusesConfig struct {
+	// MirrorCINotes mirrors final commit statuses into git-appraise's
+	// refs/notes/devtools/ci notes inside the repository, so CI results
+	// travel with clones.
+	MirrorCINotes bool `env:"MIRROR_CI_NOTES" yaml:"mirror_ci_notes"`
+}
+
 // Config is the configuration for Soft Serve.
 type Config struct {
 	// Name is the name of the server.
@@ -177,6 +185,9 @@ type Config struct {
 
 	// Releases is the configuration for release assets.
 	Releases ReleasesConfig `envPrefix:"RELEASES_" yaml:"releases"`
+
+	// Statuses is the configuration for commit statuses.
+	Statuses StatusesConfig `envPrefix:"STATUSES_" yaml:"statuses"`
 
 	// InitialAdminKeys is a list of public keys that will be added to the list of admins.
 	InitialAdminKeys []string `env:"INITIAL_ADMIN_KEYS" envSeparator:"\n" yaml:"initial_admin_keys"`
@@ -408,6 +419,9 @@ func DefaultConfig() *Config {
 		},
 		Releases: ReleasesConfig{
 			MaxAssetSize: 512 * 1024 * 1024, // 512 MiB
+		},
+		Statuses: StatusesConfig{
+			MirrorCINotes: true,
 		},
 	}
 }

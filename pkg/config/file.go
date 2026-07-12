@@ -149,6 +149,12 @@ releases:
   # Maximum size in bytes of a single uploaded release asset.
   max_asset_size: {{ .Releases.MaxAssetSize }}
 
+# Commit status configuration.
+statuses:
+  # Mirror final commit statuses into git-appraise ci notes
+  # (refs/notes/devtools/ci) inside the repository.
+  mirror_ci_notes: {{ .Statuses.MirrorCINotes }}
+
 # Additional admin keys.
 #initial_admin_keys:
 #  - "ssh-rsa AAAAB3NzaC1yc2..."

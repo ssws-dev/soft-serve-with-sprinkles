@@ -889,6 +889,14 @@ func apiPostStatus(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "failed to set status")
 		return
 	}
+
+	// Mirror the final verdict into the repo's git-appraise CI notes so it
+	// travels with clones (best-effort — never fails the status write).
+	if body.State != "pending" && config.FromContext(ctx).Statuses.MirrorCINotes {
+		if err := mirrorCINote(gr.Path, sha, body.Context, body.State, body.TargetURL); err != nil {
+			log.Error("api: failed to mirror ci note", "repo", rp.Name(), "sha", sha, "err", err)
+		}
+	}
 	apiJSON(w, http.StatusCreated, map[string]any{
 		"sha":       sha,
 		"context":   body.Context,

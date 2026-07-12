@@ -248,6 +248,11 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
 - [x] **Phase 10** — merge-command affordance on the compare view: copyable
   `git fetch && git checkout && git merge --no-ff && git push` when both sides are named
   branches — the terminal-native stand-in for a merge button. **forge-parity.md is fully executed.**
+- [x] **Phase 11** — more data already in git, rendered: **verified signature badges** (SSH-signed
+  commits/tags checked against registered user keys — "signed by <username>" with no new key
+  management), a **Wiki tab** (markdown pages on a `wiki` branch, Gollum-style), and **CI notes
+  mirroring** (final commit statuses appended to `refs/notes/devtools/ci`, git-appraise's format,
+  so CI verdicts travel with clones; `statuses.mirror_ci_notes` to disable).
 
 ---
 
