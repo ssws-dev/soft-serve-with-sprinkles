@@ -85,6 +85,7 @@ export const provenanceSchema = z.object({
   schema: z.number(),
   kind: z.string().optional(),
   leaf: z.string().optional(),
+  commit: z.string().optional(),
   externalRef: z.string().optional(),
   project: z.string().optional(),
   modelTier: z.string().optional(),
@@ -148,8 +149,10 @@ export const epicTimelineSchema = z.object({
   gate: gateVerdictSchema.nullish(),
   waves: z.array(waveSchema),
   journal: z.array(journalEventSchema),
-  // Leaf provenance for each landed leaf, keyed by the leaf's commit id (as it
-  // appears in the journal's leaf_dispatch events).
+  // Leaf provenance for each landed leaf, keyed by leaf TITLE (the journal's
+  // commit_id is the VCS's own id — a jj change id in jj repos — so the leaf
+  // title, written into both journal and note, is the stable join key). Each
+  // entry carries `commit`: the real git sha to link to.
   provenance: z.record(z.string(), provenanceSchema).nullish(),
 })
 export type EpicTimeline = z.infer<typeof epicTimelineSchema>

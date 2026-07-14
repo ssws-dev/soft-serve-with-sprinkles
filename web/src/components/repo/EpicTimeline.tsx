@@ -153,8 +153,14 @@ function describe(ev: JournalEvent, ctx: Ctx): Row {
   switch (kind) {
     case 'leaf_dispatch': {
       const status = str(ev, 'status')
-      const commit = str(ev, 'commit_id')
-      const prov = commit ? ctx.provenance[commit] : undefined
+      const leaf = str(ev, 'leaf')
+      // Provenance is joined by leaf title (the journal's commit_id may be a jj
+      // change id, not a git sha). When a note is found it carries the real git
+      // commit — link that; otherwise fall back to the raw id as plain text,
+      // since we can't assume it resolves as a git object.
+      const prov = leaf ? ctx.provenance[leaf] : undefined
+      const linkSha = prov?.commit ?? ''
+      const rawCommit = str(ev, 'commit_id')
       const g =
         status === 'done'
           ? { glyph: '✓', glyphClass: 'text-emerald-600' }
@@ -165,17 +171,23 @@ function describe(ev: JournalEvent, ctx: Ctx): Row {
         ...g,
         title: (
           <>
-            <span className="font-medium text-neutral-800">{str(ev, 'leaf')}</span>{' '}
+            <span className="font-medium text-neutral-800">{leaf}</span>{' '}
             <span className="text-neutral-500">{status}</span>
           </>
         ),
         detail: (
           <>
             {str(ev, 'reason') && <span className="text-neutral-500">{str(ev, 'reason')}</span>}
-            {commit && (
+            {linkSha ? (
               <span className="ml-2">
-                <CommitLink sha={commit} onOpenCommit={ctx.onOpenCommit} />
+                <CommitLink sha={linkSha} onOpenCommit={ctx.onOpenCommit} />
               </span>
+            ) : (
+              rawCommit && (
+                <code className="ml-2 rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-500">
+                  {rawCommit.length > 12 ? rawCommit.slice(0, 12) : rawCommit}
+                </code>
+              )
             )}
           </>
         ),

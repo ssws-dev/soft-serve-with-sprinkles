@@ -111,7 +111,9 @@ const gatePayload = `{"schema":1,"kind":"gate","epic_slug":"demo-epic","framing_
 
 // requires_tests is a JSON *bool* here, matching what forge actually writes
 // (TaskInfo.requires_tests: bool) — the reader must coerce it, not fail.
-const leafPayload = `{"schema":1,"kind":"leaf","leaf":"Render forge pipeline provenance",` +
+// The note's `leaf` title matches the journal's leaf_dispatch title — that title
+// (not the VCS commit id) is the join key.
+const leafPayload = `{"schema":1,"kind":"leaf","leaf":"Task A",` +
 	`"external_ref":"provenance:sprinkles-ui","project":"soft-serve-with-sprinkles","model_tier":"auto-full",` +
 	`"task_type":"feature","complexity":"novel","requires_tests":true,"spec_sha256":"sha256:abc123",` +
 	`"changed_files":["pkg/pipeline/pipeline.go","web/src/x.tsx"],"duration_s":42.5,"wave":1,` +
@@ -131,8 +133,10 @@ const waveRecord2 = `{"wave":2,"report":{"wave":2,"outcomes":[` +
 	`{"leaf":"Task B","status":"failed","reason":"tests failed"}],` +
 	`"findings":[{"slug":"nit","summary":"x","confirmed":true}]}}`
 
+// commit_id here is a jj-style change id (non-hex) — deliberately NOT a git sha,
+// so the provenance join must key on the leaf title, not this id.
 const journalWave1 = `{"event":"leaf_context","leaf":"Task A","deps_landed":[],"chars":100}
-{"event":"leaf_dispatch","leaf":"Task A","status":"done","commit_id":"aaa111"}
+{"event":"leaf_dispatch","leaf":"Task A","status":"done","commit_id":"rnzkzlwsyunu"}
 {"event":"gate_result","gate":"suite","passed":true}`
 
 const journalWave2 = journalWave1 + `
@@ -148,20 +152,19 @@ func (f *fixture) seed() (epicTip, leafCommit string) {
 	leafCommit = f.commit("feature.go", "package feature", "auto: land Task A")
 	f.note(provenanceNoteRef, leafCommit, leafPayload)
 
-	// The journal names the real landed-leaf commit so the provenance join
-	// resolves. The chain mirrors forge's layout: a framing commit first, then
-	// one "wave N: <slug>" checkpoint per wave, each snapshotting wave-NNNN.json.
-	jw1 := strings.ReplaceAll(journalWave1, "aaa111", leafCommit)
-	jw2 := strings.ReplaceAll(journalWave2, "aaa111", leafCommit)
+	// The chain mirrors forge's layout: a framing commit first, then one
+	// "wave N: <slug>" checkpoint per wave, each snapshotting wave-NNNN.json. The
+	// journal's commit_id is a jj change id (see journalWave1) — the provenance
+	// join resolves via the leaf title, matching leafPayload's `leaf`.
 	f.appendChain("demo-epic", "epic start: approved framing", map[string]string{
 		"framing.json": framingJSON,
 	})
 	f.appendChain("demo-epic", "wave 1: demo-epic", map[string]string{
-		"journal.jsonl": jw1, "framing.json": framingJSON,
+		"journal.jsonl": journalWave1, "framing.json": framingJSON,
 		"wave-0001.json": waveRecord1,
 	})
 	f.appendChain("demo-epic", "wave 2: demo-epic", map[string]string{
-		"journal.jsonl": jw2, "framing.json": framingJSON,
+		"journal.jsonl": journalWave2, "framing.json": framingJSON,
 		"wave-0001.json": waveRecord1, "wave-0002.json": waveRecord2,
 	})
 	return epicTip, leafCommit
@@ -229,7 +232,7 @@ func TestProvenanceRoundTrip(t *testing.T) {
 	if p.Schema != 1 || p.Kind != "leaf" {
 		t.Fatalf("schema=%d kind=%q", p.Schema, p.Kind)
 	}
-	if p.Leaf != "Render forge pipeline provenance" || p.ExternalRef != "provenance:sprinkles-ui" {
+	if p.Leaf != "Task A" || p.ExternalRef != "provenance:sprinkles-ui" {
 		t.Errorf("leaf=%q ref=%q", p.Leaf, p.ExternalRef)
 	}
 	if p.ModelTier != "auto-full" || p.Wave != 1 || p.DurationS != 42.5 {
@@ -325,13 +328,17 @@ func TestEpicsAndTimeline(t *testing.T) {
 	if tl.RestatedGoal != "Render pipeline provenance in sprinkles" {
 		t.Errorf("restatedGoal = %q", tl.RestatedGoal)
 	}
-	// The landed leaf's provenance is joined onto its journal commit id.
-	p, ok := tl.Provenance[leaf]
+	// Provenance is joined by leaf TITLE (the journal's commit_id is a jj change
+	// id, not a git sha) and carries the real git commit the note sits on.
+	p, ok := tl.Provenance["Task A"]
 	if !ok {
-		t.Fatalf("provenance map missing landed leaf commit %s: %v", leaf, tl.Provenance)
+		t.Fatalf("provenance map missing leaf \"Task A\": %v", tl.Provenance)
 	}
 	if p.ModelTier != "auto-full" {
 		t.Errorf("joined provenance modelTier = %q, want auto-full", p.ModelTier)
+	}
+	if p.Commit != leaf {
+		t.Errorf("joined provenance commit = %q, want landed leaf sha %q", p.Commit, leaf)
 	}
 	// journalWave2 has 6 records.
 	if len(tl.Journal) != 6 {
@@ -388,14 +395,12 @@ func TestTimelineJSONShape(t *testing.T) {
 		`"findings": 1`,
 		`"provenance": {`,
 		`"modelTier": "auto-full"`,
+		`"Task A": {`,              // provenance keyed by leaf title
+		`"commit": "` + leaf + `"`, // ...carrying the real git commit
 	} {
 		if !strings.Contains(js, key) {
 			t.Errorf("timeline JSON missing %s", key)
 		}
-	}
-	// The provenance map is keyed by the landed leaf's commit id.
-	if !strings.Contains(js, `"`+leaf+`": {`) {
-		t.Errorf("provenance not keyed by leaf commit %s", leaf)
 	}
 }
 

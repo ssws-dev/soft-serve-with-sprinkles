@@ -77,6 +77,7 @@ type LeafProvenance struct {
 	Schema        int      `json:"schema"`
 	Kind          string   `json:"kind,omitempty"`
 	Leaf          string   `json:"leaf,omitempty"`
+	Commit        string   `json:"commit,omitempty"` // git sha the note is attached to (set on the timeline join)
 	ExternalRef   string   `json:"externalRef,omitempty"`
 	Project       string   `json:"project,omitempty"`
 	ModelTier     string   `json:"modelTier,omitempty"`
@@ -513,28 +514,46 @@ func parseWaveStats(body string) (WaveStats, bool) {
 	return s, true
 }
 
-// readLeafProvenance fetches the leaf-provenance note for every landed leaf named
-// in the journal (leaf_dispatch, status "done", with a commit id), keyed by that
-// commit id. Commits without a note are omitted; the map is nil when the journal
-// names no landed leaves.
+// readLeafProvenance joins each landed leaf named in the journal to its
+// provenance note, keyed by LEAF TITLE. The journal's per-event commit_id is the
+// VCS's own id — a jj change id in jj repos — which is not a git object and can't
+// key a git note; the leaf title, by contrast, is written into both the journal
+// event and the provenance note, so it is the stable cross-reference. Each entry
+// carries Commit, the git sha the note is attached to, so the UI can link to the
+// real commit rather than the unresolvable journal id. The map is nil when the
+// journal names no landed leaves or none of them carry a note.
 func readLeafProvenance(path string, journal []map[string]any) map[string]LeafProvenance {
-	var out map[string]LeafProvenance
-	seen := map[string]bool{}
+	want := map[string]bool{}
 	for _, ev := range journal {
-		if mStr(ev, "event") != "leaf_dispatch" || mStr(ev, "status") != "done" {
-			continue
-		}
-		commit := mStr(ev, "commit_id")
-		if commit == "" || seen[commit] {
-			continue
-		}
-		seen[commit] = true
-		if p, ok, _ := Provenance(path, commit); ok {
-			if out == nil {
-				out = map[string]LeafProvenance{}
+		if mStr(ev, "event") == "leaf_dispatch" && mStr(ev, "status") == "done" {
+			if leaf := mStr(ev, "leaf"); leaf != "" {
+				want[leaf] = true
 			}
-			out[commit] = p
 		}
+	}
+	if len(want) == 0 {
+		return nil
+	}
+	commits, err := ProvenanceCommits(path)
+	if err != nil {
+		return nil
+	}
+	var out map[string]LeafProvenance
+	for sha := range commits {
+		p, ok, _ := Provenance(path, sha)
+		if !ok || p.Leaf == "" || !want[p.Leaf] {
+			continue
+		}
+		p.Commit = sha
+		// A leaf title can land more than once (a fixup re-touches it); keep the
+		// latest wave so the log reflects the final landing.
+		if prev, exists := out[p.Leaf]; exists && prev.Wave > p.Wave {
+			continue
+		}
+		if out == nil {
+			out = map[string]LeafProvenance{}
+		}
+		out[p.Leaf] = p
 	}
 	return out
 }
