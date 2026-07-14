@@ -137,6 +137,11 @@ WebUIController(ctx, router)    // NEW: static assets + SPA index fallback (repl
 > capped by `releases.max_asset_size`, stored under `$DATA_PATH/releases/`), `/archive?ref=&format=`,
 > `/raw?ref=&path=`. Statuses: `/statuses?sha=` (read), `POST /statuses/{sha}` (write token).
 > Compare: `/compare?from=&to=` (commits between + three-dot diff, `/commit`-shaped).
+> Forge pipeline provenance — via `pkg/pipeline` reading `refs/notes/pipeline/*` and
+> `refs/pipeline/*`: `/commit?sha=` gains `gate` (verdict note on an epic tip) and `provenance`
+> (leaf note on a machine-written commit); `/log` marks each commit `machineWritten`;
+> `/pipeline/epics` and `/pipeline/epics/{slug}` render the decision-chain timeline. Payloads are
+> versioned JSON and untrusted — an unknown schema degrades to a raw-JSON view, never a broken page.
 > All reads anonymous: private and hidden repos are filtered from the list and 404
 > for unauthenticated callers.
 

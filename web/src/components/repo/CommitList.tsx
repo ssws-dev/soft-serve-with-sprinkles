@@ -17,8 +17,14 @@ const HELP: [string, string][] = [
 export default function CommitList({ repo, refName }: { repo: string; refName: string }) {
   const navigate = useNavigate()
   const [page, setPage] = useState(1)
+  const [machineOnly, setMachineOnly] = useState(false)
   const log = useLog(repo, refName, page)
-  const commits = log.data?.commits ?? []
+  const allCommits = log.data?.commits ?? []
+  // The machine-written filter is a repo-native-provenance affordance: it only
+  // appears once a page actually contains model-written commits, so ordinary
+  // repos are visually unchanged.
+  const hasMachine = allCommits.some((c) => c.machineWritten)
+  const commits = machineOnly ? allCommits.filter((c) => c.machineWritten) : allCommits
   const totalPages = log.data ? Math.max(1, Math.ceil(log.data.total / log.data.perPage)) : 1
   const commitLink = (sha: string) =>
     `/r/${repo}?${new URLSearchParams({ ref: refName, sha }).toString()}`
@@ -36,7 +42,29 @@ export default function CommitList({ repo, refName }: { repo: string; refName: s
     <div className="space-y-4">
       {log.isLoading && <Spinner />}
       {log.error && <ErrorState message={(log.error as Error).message} />}
-      {log.data && commits.length === 0 && <Empty>No commits on this ref.</Empty>}
+
+      {hasMachine && (
+        <div className="flex justify-end">
+          <button
+            type="button"
+            onClick={() => setMachineOnly((v) => !v)}
+            className={cx(
+              'inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-medium ring-1 ring-inset transition',
+              machineOnly
+                ? 'bg-blueberry/15 text-blueberry ring-blueberry/30'
+                : 'text-neutral-500 ring-black/10 hover:bg-neutral-50',
+            )}
+          >
+            <span aria-hidden>🤖</span> machine-written only
+          </button>
+        </div>
+      )}
+
+      {log.data && commits.length === 0 && (
+        <Empty>
+          {machineOnly ? 'No machine-written commits on this page.' : 'No commits on this ref.'}
+        </Empty>
+      )}
 
       {commits.length > 0 && (
         <div
@@ -60,6 +88,15 @@ export default function CommitList({ repo, refName }: { repo: string; refName: s
                 </div>
               </div>
               <span className="flex shrink-0 items-center gap-2">
+                {c.machineWritten && (
+                  <span
+                    title="Machine-written (forge pipeline provenance)"
+                    className="text-sm"
+                    aria-label="machine-written"
+                  >
+                    🤖
+                  </span>
+                )}
                 <SignaturePill sig={c.signature} />
                 <StatusGlyph repo={repo} sha={c.sha} />
                 <code className="rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">

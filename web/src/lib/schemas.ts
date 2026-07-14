@@ -47,8 +47,94 @@ export const commitMetaSchema = z.object({
   summary: z.string(),
   when: z.string(),
   signature: signatureMetaSchema.nullish(),
+  machineWritten: z.boolean().optional(),
 })
 export type CommitMeta = z.infer<typeof commitMetaSchema>
+
+// --- forge pipeline provenance (refs/notes/pipeline/* and refs/pipeline/*) ---
+// All three payload kinds carry a `schema` version and an optional `raw`: when
+// the server can't decode a payload's schema it degrades to raw JSON rather
+// than failing, so the UI must always tolerate a raw-only object.
+
+export const gateSeatSchema = z.object({
+  provider: z.string(),
+  approve: z.boolean().nullable(),
+  reason: z.string().optional(),
+})
+export type GateSeat = z.infer<typeof gateSeatSchema>
+
+export const gateVerdictSchema = z.object({
+  schema: z.number(),
+  commit: z.string().optional(),
+  epicSlug: z.string().optional(),
+  restatedGoal: z.string().optional(),
+  approved: z.boolean().optional().default(false),
+  strategy: z.string().optional(),
+  attempted: z.number().optional().default(0),
+  approvals: z.number().optional().default(0),
+  providers: z.array(z.string()).optional(),
+  blockers: z.array(z.string()).optional(),
+  reason: z.string().optional(),
+  seats: z.array(gateSeatSchema).optional(),
+  timestamp: z.string().optional(),
+  raw: z.string().optional(),
+})
+export type GateVerdict = z.infer<typeof gateVerdictSchema>
+
+export const provenanceSchema = z.object({
+  schema: z.number(),
+  kind: z.string().optional(),
+  leaf: z.string().optional(),
+  externalRef: z.string().optional(),
+  project: z.string().optional(),
+  modelTier: z.string().optional(),
+  taskType: z.string().optional(),
+  complexity: z.string().optional(),
+  requiresTests: z.string().optional(),
+  specSha256: z.string().optional(),
+  changedFiles: z.array(z.string()).optional(),
+  durationS: z.number().optional(),
+  wave: z.number().optional().default(0),
+  timestamp: z.string().optional(),
+  raw: z.string().optional(),
+})
+export type Provenance = z.infer<typeof provenanceSchema>
+
+export const epicSchema = z.object({
+  slug: z.string(),
+  tip: z.string(),
+  waves: z.number(),
+  updatedAt: z.string(),
+  restatedGoal: z.string().optional(),
+  approved: z.boolean().nullish(),
+})
+export type Epic = z.infer<typeof epicSchema>
+
+export const epicsSchema = z.object({ epics: z.array(epicSchema) })
+
+export const waveSchema = z.object({
+  sha: z.string(),
+  shortSha: z.string(),
+  message: z.string(),
+  when: z.string(),
+})
+export type Wave = z.infer<typeof waveSchema>
+
+// Journal events are heterogeneous and versionless; keep them as open records
+// so an unknown `event` kind still renders (as raw JSON).
+export const journalEventSchema = z.record(z.string(), z.unknown())
+export type JournalEvent = z.infer<typeof journalEventSchema>
+
+export const epicTimelineSchema = z.object({
+  slug: z.string(),
+  tip: z.string(),
+  restatedGoal: z.string().optional(),
+  approved: z.boolean().nullish(),
+  gate: gateVerdictSchema.nullish(),
+  waves: z.array(waveSchema),
+  journal: z.array(journalEventSchema),
+})
+export type EpicTimeline = z.infer<typeof epicTimelineSchema>
 
 export const logSchema = z.object({
   ref: z.string(),
@@ -101,6 +187,8 @@ export const commitDetailSchema = z.object({
   }),
   files: z.array(diffFileSchema),
   patch: z.string(),
+  gate: gateVerdictSchema.nullish(),
+  provenance: provenanceSchema.nullish(),
 })
 export type CommitDetail = z.infer<typeof commitDetailSchema>
 

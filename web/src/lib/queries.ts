@@ -15,6 +15,8 @@ import {
   reviewsSchema,
   wikiSchema,
   instanceMetaSchema,
+  epicsSchema,
+  epicTimelineSchema,
   repoMetaSchema,
   reposSchema,
   treeSchema,
@@ -145,6 +147,23 @@ export function useReadme(repo: string, ref: string) {
     queryFn: () => apiGet(repoUrl(repo, '/readme', { ref }), readmeSchema),
     enabled: repo.length > 0,
     retry: false, // a 404 (no README) is a normal, expected outcome
+  })
+}
+
+export function useEpics(repo: string, enabled = true) {
+  return useQuery({
+    queryKey: ['epics', repo],
+    queryFn: () => apiGet(repoUrl(repo, '/pipeline/epics'), epicsSchema),
+    enabled: enabled && repo.length > 0,
+  })
+}
+
+export function useEpicTimeline(repo: string, slug: string) {
+  return useQuery({
+    queryKey: ['epic', repo, slug],
+    queryFn: () => apiGet(repoUrl(repo, `/pipeline/epics/${slug}`), epicTimelineSchema),
+    enabled: repo.length > 0 && slug.length > 0,
+    retry: false, // a 404 (stale slug) is a normal, expected outcome
   })
 }
 

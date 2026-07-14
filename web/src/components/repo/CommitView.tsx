@@ -6,6 +6,8 @@ import KeyboardHelp from '../KeyboardHelp'
 import DiffView from '../DiffView'
 import { StatusList } from './CommitStatus'
 import ReviewThread from './ReviewThread'
+import GateVerdictPanel from './GateVerdictPanel'
+import ProvenanceBadge from './ProvenanceBadge'
 
 const HELP: [string, string][] = [
   ['h / ←', 'back to commits'],
@@ -65,6 +67,10 @@ export default function CommitView({
           </div>
 
           <StatusList repo={repo} sha={sha} />
+
+          <ProvenanceBadge provenance={c.data.provenance} />
+
+          <GateVerdictPanel gate={c.data.gate} />
 
           <ReviewThread repo={repo} revision={sha} />
 

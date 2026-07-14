@@ -1,6 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout'
-import { useRefs, useRepo } from '../lib/queries'
+import { useEpics, useRefs, useRepo } from '../lib/queries'
 import { CopyButton, cx, ErrorState, Spinner } from '../components/ui'
 import RefSelect from '../components/repo/RefSelect'
 import FileBrowser from '../components/repo/FileBrowser'
@@ -12,6 +12,8 @@ import IssueThread from '../components/repo/IssueThread'
 import ReleasesList from '../components/repo/ReleasesList'
 import CompareView from '../components/repo/CompareView'
 import WikiView from '../components/repo/WikiView'
+import PipelineEpics from '../components/repo/PipelineEpics'
+import EpicTimeline from '../components/repo/EpicTimeline'
 
 export default function RepoView() {
   const params = useParams()
@@ -35,6 +37,10 @@ export default function RepoView() {
   const hasWiki = (refsQuery.data?.branches ?? []).some((b) => b.name === 'wiki')
   const onWikiTab = sp.get('tab') === 'wiki'
   const wikiPage = sp.get('page') ?? ''
+  const epicsQuery = useEpics(repo)
+  const hasPipeline = (epicsQuery.data?.epics ?? []).length > 0
+  const onPipelineTab = sp.get('tab') === 'pipeline'
+  const epicSlug = sp.get('epic') ?? ''
 
   const navigate = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(sp)
@@ -103,9 +109,16 @@ export default function RepoView() {
             <button
               type="button"
               onClick={() =>
-                navigate({ tab: null, sha: null, blob: null, path: null, issue: null })
+                navigate({ tab: null, sha: null, blob: null, path: null, issue: null, epic: null })
               }
-              className={tabClass(!onCommitsTab && !onIssuesTab && !onReleasesTab)}
+              className={tabClass(
+                !onCommitsTab &&
+                  !onIssuesTab &&
+                  !onReleasesTab &&
+                  !onWikiTab &&
+                  !onCompareTab &&
+                  !onPipelineTab,
+              )}
             >
               Files
             </button>
@@ -140,17 +153,49 @@ export default function RepoView() {
               <button
                 type="button"
                 onClick={() =>
-                  navigate({ tab: 'wiki', sha: null, blob: null, path: null, issue: null })
+                  navigate({
+                    tab: 'wiki',
+                    sha: null,
+                    blob: null,
+                    path: null,
+                    issue: null,
+                    epic: null,
+                  })
                 }
                 className={tabClass(onWikiTab)}
               >
                 Wiki
               </button>
             )}
+            {hasPipeline && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate({
+                    tab: 'pipeline',
+                    sha: null,
+                    blob: null,
+                    path: null,
+                    issue: null,
+                    epic: null,
+                  })
+                }
+                className={tabClass(onPipelineTab)}
+              >
+                Pipeline
+              </button>
+            )}
             <button
               type="button"
               onClick={() =>
-                navigate({ tab: 'compare', sha: null, blob: null, path: null, issue: null })
+                navigate({
+                  tab: 'compare',
+                  sha: null,
+                  blob: null,
+                  path: null,
+                  issue: null,
+                  epic: null,
+                })
               }
               className={tabClass(onCompareTab)}
             >
@@ -165,6 +210,10 @@ export default function RepoView() {
               sshUrl={sshUrl}
               onNavigate={(page) => navigate({ page })}
             />
+          ) : onPipelineTab && epicSlug ? (
+            <EpicTimeline repo={repo} slug={epicSlug} onBack={() => navigate({ epic: null })} />
+          ) : onPipelineTab ? (
+            <PipelineEpics repo={repo} onOpen={(slug) => navigate({ epic: slug })} />
           ) : onCompareTab ? (
             <CompareView
               repo={repo}

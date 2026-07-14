@@ -1,0 +1,595 @@
+// Package pipeline reads the forge coding pipeline's repo-native provenance
+// straight out of a repository's pipeline refs — read-only, no worktree,
+// shelling out to git the way pkg/cinotes and pkg/gitappraise do. It is the
+// sprinkles-side reader for the "Repo-Native Provenance" objects the pipeline
+// writes INTO target repos as git objects, mirroring the issues/reviews-as-
+// git-objects philosophy:
+//
+//   - Gate verdicts — versioned-JSON git notes under refs/notes/pipeline/gate
+//     on an epic tip commit: the robot-reviewer counterpart of a human review.
+//   - Leaf provenance — versioned-JSON git notes under
+//     refs/notes/pipeline/provenance on every landed machine-written commit.
+//   - Epic decision history — an append-only commit chain under
+//     refs/pipeline/<epic-slug> snapshotting the pipeline's run dir (one commit
+//     per wave), whose journal.jsonl is the wave-by-wave decision log.
+//
+// All payloads are treated as untrusted input: they are versioned JSON, and a
+// note whose schema this reader doesn't recognize (or whose body is not valid
+// JSON) is surfaced as its Raw text rather than failing the read, so an
+// unknown future format degrades to a raw-JSON view instead of a broken page.
+//
+// The epics/provenance-set reads are served from a per-repository in-memory
+// cache invalidated whenever any pipeline ref changes, so a request after a
+// push sees the new data; single-note lookups (Gate/Provenance for one commit)
+// are one git call each and are read live.
+package pipeline
+
+import (
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	git "github.com/aymanbagabas/git-module"
+)
+
+// Note namespaces and the mirror-ref prefix, matching what forge writes.
+const (
+	gateNoteRef       = "pipeline/gate"
+	provenanceNoteRef = "pipeline/provenance"
+	pipelineRefPrefix = "refs/pipeline/"
+)
+
+// GateSeat is one quorum seat's verdict on an epic gate.
+type GateSeat struct {
+	Provider string `json:"provider"`
+	Approve  *bool  `json:"approve"` // nil: responded with no verdict / no response
+	Reason   string `json:"reason,omitempty"`
+}
+
+// GateVerdict is a decoded refs/notes/pipeline/gate note (schema 1). When the
+// note carries a schema this reader doesn't know, only Schema and Raw are set.
+type GateVerdict struct {
+	Schema       int        `json:"schema"`
+	Commit       string     `json:"commit,omitempty"`
+	EpicSlug     string     `json:"epicSlug,omitempty"`
+	RestatedGoal string     `json:"restatedGoal,omitempty"`
+	Approved     bool       `json:"approved"`
+	Strategy     string     `json:"strategy,omitempty"`
+	Attempted    int        `json:"attempted"`
+	Approvals    int        `json:"approvals"`
+	Providers    []string   `json:"providers,omitempty"`
+	Blockers     []string   `json:"blockers,omitempty"`
+	Reason       string     `json:"reason,omitempty"`
+	Seats        []GateSeat `json:"seats,omitempty"`
+	Timestamp    string     `json:"timestamp,omitempty"`
+	Raw          string     `json:"raw,omitempty"`
+}
+
+// Provenance is a decoded refs/notes/pipeline/provenance note (schema 1, kind
+// "leaf"): how a landed machine-written commit was produced. Unknown schemas
+// set only Schema and Raw.
+type LeafProvenance struct {
+	Schema        int      `json:"schema"`
+	Kind          string   `json:"kind,omitempty"`
+	Leaf          string   `json:"leaf,omitempty"`
+	ExternalRef   string   `json:"externalRef,omitempty"`
+	Project       string   `json:"project,omitempty"`
+	ModelTier     string   `json:"modelTier,omitempty"`
+	TaskType      string   `json:"taskType,omitempty"`
+	Complexity    string   `json:"complexity,omitempty"`
+	RequiresTests string   `json:"requiresTests,omitempty"`
+	SpecSHA256    string   `json:"specSha256,omitempty"`
+	ChangedFiles  []string `json:"changedFiles,omitempty"`
+	DurationS     float64  `json:"durationS,omitempty"`
+	Wave          int      `json:"wave"`
+	Timestamp     string   `json:"timestamp,omitempty"`
+	Raw           string   `json:"raw,omitempty"`
+}
+
+// Epic is a one-line summary of a refs/pipeline/<slug> decision chain.
+type Epic struct {
+	Slug         string    `json:"slug"`
+	Tip          string    `json:"tip"`
+	Waves        int       `json:"waves"`
+	UpdatedAt    time.Time `json:"updatedAt"`
+	RestatedGoal string    `json:"restatedGoal,omitempty"`
+	Approved     *bool     `json:"approved,omitempty"`
+}
+
+// Wave is one commit in an epic's decision chain (one wave checkpoint).
+type Wave struct {
+	SHA      string    `json:"sha"`
+	ShortSHA string    `json:"shortSha"`
+	Message  string    `json:"message"`
+	When     time.Time `json:"when"`
+}
+
+// Timeline is an epic's full decision history: the wave commit chain plus the
+// parsed journal.jsonl decision log from the chain tip. Journal events are
+// passed through as raw objects (heterogeneous, versionless) so an unknown
+// event kind still renders.
+type Timeline struct {
+	Slug         string           `json:"slug"`
+	Tip          string           `json:"tip"`
+	RestatedGoal string           `json:"restatedGoal,omitempty"`
+	Approved     *bool            `json:"approved,omitempty"`
+	Gate         *GateVerdict     `json:"gate,omitempty"`
+	Waves        []Wave           `json:"waves"`
+	Journal      []map[string]any `json:"journal"`
+}
+
+var (
+	cacheMu sync.Mutex
+	cache   = map[string]*repoCache{}
+
+	// fullReads counts cache-miss reads of a repo's pipeline-ref summary, so
+	// tests can assert that unchanged repos are served from cache.
+	fullReads int
+)
+
+type repoCache struct {
+	mu     sync.Mutex
+	loaded bool
+	key    string // fingerprint of every pipeline ref at last read
+	prov   map[string]bool
+	epics  []Epic
+}
+
+func cacheFor(path string) *repoCache {
+	cacheMu.Lock()
+	defer cacheMu.Unlock()
+	rc, ok := cache[path]
+	if !ok {
+		rc = &repoCache{}
+		cache[path] = rc
+	}
+	return rc
+}
+
+// run executes git in the bare repo at path and returns trimmed stdout. A
+// non-zero exit (e.g. "no note found") is returned as an error the callers
+// interpret as "absent".
+func run(path string, args ...string) (string, error) {
+	out, err := git.NewCommand(args...).RunInDirWithTimeout(0, path)
+	return strings.TrimSpace(string(out)), err
+}
+
+// validHex reports whether s is a plausible git object id: a non-empty run of
+// hex digits. Guards user-supplied commit ids before they reach git notes.
+func validHex(s string) bool {
+	if s == "" {
+		return false
+	}
+	for _, r := range s {
+		if (r < '0' || r > '9') && (r < 'a' || r > 'f') && (r < 'A' || r > 'F') {
+			return false
+		}
+	}
+	return true
+}
+
+// validSlug guards the epic slug before it is spliced into a ref/pathspec.
+// Forge slugs are validated [a-z0-9-]; anything else is rejected rather than
+// handed to git.
+func validSlug(slug string) bool {
+	if slug == "" {
+		return false
+	}
+	for _, r := range slug {
+		if (r < 'a' || r > 'z') && (r < '0' || r > '9') && r != '-' {
+			return false
+		}
+	}
+	return true
+}
+
+// Gate reads the gate verdict note on commit, if any. ok is false when the
+// commit carries no gate note. commit must be a hex object id (the note
+// subcommand's option parser is less forgiving than rev-parse, so the id is
+// validated here rather than fenced with --end-of-options).
+func Gate(path, commit string) (GateVerdict, bool, error) {
+	if !validHex(commit) {
+		return GateVerdict{}, false, nil
+	}
+	body, err := run(path, "notes", "--ref", gateNoteRef, "show", commit)
+	if err != nil || body == "" {
+		return GateVerdict{}, false, nil
+	}
+	v := parseGate(body)
+	v.Commit = commit
+	return v, true, nil
+}
+
+// Provenance reads the leaf provenance note on commit, if any. ok is false
+// when the commit carries no provenance note.
+func Provenance(path, commit string) (LeafProvenance, bool, error) {
+	if !validHex(commit) {
+		return LeafProvenance{}, false, nil
+	}
+	body, err := run(path, "notes", "--ref", provenanceNoteRef, "show", commit)
+	if err != nil || body == "" {
+		return LeafProvenance{}, false, nil
+	}
+	return parseProvenance(body), true, nil
+}
+
+// ProvenanceCommits returns the set of commit SHAs that carry a leaf
+// provenance note — the "which commits were model-written" index that powers
+// list badges and the repo-level filter. Served from cache until a pipeline
+// ref changes.
+func ProvenanceCommits(path string) (map[string]bool, error) {
+	rc := cacheFor(path)
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if err := rc.refresh(path); err != nil {
+		return nil, err
+	}
+	return rc.prov, nil
+}
+
+// Epics lists the repo's pipeline decision chains, newest-updated first. A
+// repo with no refs/pipeline/* yields an empty slice, not an error.
+func Epics(path string) ([]Epic, error) {
+	rc := cacheFor(path)
+	rc.mu.Lock()
+	defer rc.mu.Unlock()
+	if err := rc.refresh(path); err != nil {
+		return nil, err
+	}
+	return rc.epics, nil
+}
+
+// refresh reloads the cached provenance set and epics list when any pipeline
+// ref has moved since the last read. Caller holds rc.mu.
+func (rc *repoCache) refresh(path string) error {
+	key, err := fingerprint(path)
+	if err != nil {
+		return err
+	}
+	if rc.loaded && rc.key == key {
+		return nil
+	}
+	fullReads++
+	prov, err := readProvenanceSet(path)
+	if err != nil {
+		return err
+	}
+	epics, err := readEpics(path)
+	if err != nil {
+		return err
+	}
+	rc.prov = prov
+	rc.epics = epics
+	rc.key = key
+	rc.loaded = true
+	return nil
+}
+
+// fingerprint captures every pipeline-related ref (both the notes refs and the
+// mirror chains) so any push that touches provenance invalidates the cache.
+func fingerprint(path string) (string, error) {
+	out, err := run(path, "for-each-ref", "--format=%(refname) %(objectname)",
+		"refs/notes/pipeline/", pipelineRefPrefix)
+	if err != nil {
+		// A repo that has never seen a pipeline ref reports success with no
+		// output on most gits; treat any error here as "no refs".
+		return "", nil
+	}
+	return out, nil
+}
+
+func readProvenanceSet(path string) (map[string]bool, error) {
+	out, err := run(path, "notes", "--ref", provenanceNoteRef, "list")
+	set := map[string]bool{}
+	if err != nil {
+		// No provenance notes ref yet — an empty set, not an error.
+		return set, nil
+	}
+	for _, line := range strings.Split(out, "\n") {
+		// "git notes list" prints "<note-blob> <annotated-object>"; the
+		// annotated object is the commit the note is attached to.
+		fields := strings.Fields(line)
+		if len(fields) == 2 {
+			set[fields[1]] = true
+		}
+	}
+	return set, nil
+}
+
+func readEpics(path string) ([]Epic, error) {
+	out, err := run(path, "for-each-ref", "--format=%(refname)", pipelineRefPrefix)
+	if err != nil || out == "" {
+		return []Epic{}, nil
+	}
+	epics := []Epic{}
+	for _, refname := range strings.Split(out, "\n") {
+		refname = strings.TrimSpace(refname)
+		slug := strings.TrimPrefix(refname, pipelineRefPrefix)
+		if slug == "" || !validSlug(slug) {
+			continue
+		}
+		e, ok := readEpic(path, slug)
+		if ok {
+			epics = append(epics, e)
+		}
+	}
+	sort.Slice(epics, func(i, j int) bool {
+		if !epics[i].UpdatedAt.Equal(epics[j].UpdatedAt) {
+			return epics[i].UpdatedAt.After(epics[j].UpdatedAt)
+		}
+		return epics[i].Slug < epics[j].Slug
+	})
+	return epics, nil
+}
+
+func readEpic(path, slug string) (Epic, bool) {
+	ref := pipelineRefPrefix + slug
+	tip, err := run(path, "rev-parse", "--verify", "--quiet", "--end-of-options", ref)
+	if err != nil || tip == "" {
+		return Epic{}, false
+	}
+	e := Epic{Slug: slug, Tip: tip}
+	if n, err := run(path, "rev-list", "--count", "--end-of-options", ref); err == nil {
+		if c, err := strconv.Atoi(strings.TrimSpace(n)); err == nil {
+			e.Waves = c
+		}
+	}
+	if ts, err := run(path, "log", "-1", "--format=%cI", "--end-of-options", ref); err == nil {
+		if t, err := time.Parse(time.RFC3339, ts); err == nil {
+			e.UpdatedAt = t
+		}
+	}
+	if goal, approved, ok := readFraming(path, ref); ok {
+		e.RestatedGoal = goal
+		e.Approved = approved
+	}
+	return e, true
+}
+
+// Timeline reads an epic's full decision history. It returns an error only for
+// an invalid slug or a slug with no chain; missing journal/framing/gate data
+// degrade to empty fields.
+func EpicTimeline(path, slug string) (Timeline, bool, error) {
+	if !validSlug(slug) {
+		return Timeline{}, false, fmt.Errorf("pipeline: invalid epic slug %q", slug)
+	}
+	ref := pipelineRefPrefix + slug
+	tip, err := run(path, "rev-parse", "--verify", "--quiet", "--end-of-options", ref)
+	if err != nil || tip == "" {
+		return Timeline{}, false, nil
+	}
+	tl := Timeline{Slug: slug, Tip: tip, Waves: []Wave{}, Journal: []map[string]any{}}
+	if goal, approved, ok := readFraming(path, ref); ok {
+		tl.RestatedGoal = goal
+		tl.Approved = approved
+	}
+	tl.Waves = readWaves(path, ref)
+	tl.Journal = readJournal(path, ref)
+	if g, ok := gateForEpic(path, slug); ok {
+		tl.Gate = &g
+	}
+	return tl, true, nil
+}
+
+// readWaves walks the append-only chain newest first: one commit per wave.
+func readWaves(path, ref string) []Wave {
+	// %H, committer unix time, and the subject, NUL-separated so the subject
+	// may contain anything; records split on newline.
+	out, err := run(path, "log", "--format=%H%x1f%ct%x1f%s", "--end-of-options", ref)
+	if err != nil || out == "" {
+		return []Wave{}
+	}
+	waves := []Wave{}
+	for _, line := range strings.Split(out, "\n") {
+		parts := strings.SplitN(line, "\x1f", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		w := Wave{SHA: parts[0], Message: parts[2]}
+		if len(w.SHA) >= 7 {
+			w.ShortSHA = w.SHA[:7]
+		} else {
+			w.ShortSHA = w.SHA
+		}
+		if secs, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64); err == nil {
+			w.When = time.Unix(secs, 0).UTC()
+		}
+		waves = append(waves, w)
+	}
+	return waves
+}
+
+// readJournal parses journal.jsonl from the chain tip. Each line is one JSON
+// decision record; malformed lines are surfaced as {"raw": "<line>"} rather
+// than dropped, so a corrupt record never hides the rest of the log.
+func readJournal(path, ref string) []map[string]any {
+	body, err := run(path, "show", "--end-of-options", ref+":journal.jsonl")
+	events := []map[string]any{}
+	if err != nil || body == "" {
+		return events
+	}
+	for _, line := range strings.Split(body, "\n") {
+		line = strings.TrimSpace(line)
+		if line == "" {
+			continue
+		}
+		var rec map[string]any
+		if err := json.Unmarshal([]byte(line), &rec); err != nil {
+			events = append(events, map[string]any{"raw": line})
+			continue
+		}
+		events = append(events, rec)
+	}
+	return events
+}
+
+// readFraming reads restated_goal / approved from framing.json at ref, if the
+// chain snapshot carries one. Best-effort: a missing or unparsable file yields
+// ok=false.
+func readFraming(path, ref string) (goal string, approved *bool, ok bool) {
+	body, err := run(path, "show", "--end-of-options", ref+":framing.json")
+	if err != nil || body == "" {
+		return "", nil, false
+	}
+	var f struct {
+		RestatedGoal string `json:"restated_goal"`
+		Approved     *bool  `json:"approved"`
+	}
+	if err := json.Unmarshal([]byte(body), &f); err != nil {
+		return "", nil, false
+	}
+	return f.RestatedGoal, f.Approved, true
+}
+
+// gateForEpic finds the gate verdict note whose payload names this epic slug,
+// so the timeline can show the final quorum outcome. Gate notes are attached
+// to epic branch tips (not the mirror chain), so we scan the small set of gate
+// notes and match on epic_slug.
+func gateForEpic(path, slug string) (GateVerdict, bool) {
+	out, err := run(path, "notes", "--ref", gateNoteRef, "list")
+	if err != nil || out == "" {
+		return GateVerdict{}, false
+	}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) != 2 {
+			continue
+		}
+		commit := fields[1]
+		v, ok, _ := Gate(path, commit)
+		if ok && v.EpicSlug == slug {
+			return v, true
+		}
+	}
+	return GateVerdict{}, false
+}
+
+// --- payload parsing (untrusted, versioned JSON) ---
+
+// parseGate decodes a gate note body. A body that is not valid JSON, or whose
+// schema is not 1, is returned with only Schema and Raw set so the caller can
+// render it verbatim.
+func parseGate(body string) GateVerdict {
+	schema, ok := probeSchema(body)
+	if !ok {
+		return GateVerdict{Schema: 0, Raw: body}
+	}
+	if schema != 1 {
+		return GateVerdict{Schema: schema, Raw: compact(body)}
+	}
+	var w struct {
+		Schema       int    `json:"schema"`
+		EpicSlug     string `json:"epic_slug"`
+		RestatedGoal string `json:"restated_goal"`
+		Approved     bool   `json:"approved"`
+		Strategy     string `json:"strategy"`
+		Attempted    int    `json:"attempted"`
+		Approvals    int    `json:"approvals"`
+		Providers    []string
+		Blockers     []string
+		Reason       string
+		Seats        []struct {
+			Provider string `json:"provider"`
+			Approve  *bool  `json:"approve"`
+			Reason   string `json:"reason"`
+		}
+		Timestamp string `json:"timestamp"`
+	}
+	if err := json.Unmarshal([]byte(body), &w); err != nil {
+		return GateVerdict{Schema: 0, Raw: body}
+	}
+	v := GateVerdict{
+		Schema:       1,
+		EpicSlug:     w.EpicSlug,
+		RestatedGoal: w.RestatedGoal,
+		Approved:     w.Approved,
+		Strategy:     w.Strategy,
+		Attempted:    w.Attempted,
+		Approvals:    w.Approvals,
+		Providers:    w.Providers,
+		Blockers:     w.Blockers,
+		Reason:       w.Reason,
+		Timestamp:    w.Timestamp,
+	}
+	for _, s := range w.Seats {
+		v.Seats = append(v.Seats, GateSeat{Provider: s.Provider, Approve: s.Approve, Reason: s.Reason})
+	}
+	return v
+}
+
+// parseProvenance decodes a leaf note body, degrading to Raw on unknown schema
+// or invalid JSON.
+func parseProvenance(body string) LeafProvenance {
+	schema, ok := probeSchema(body)
+	if !ok {
+		return LeafProvenance{Schema: 0, Raw: body}
+	}
+	if schema != 1 {
+		return LeafProvenance{Schema: schema, Raw: compact(body)}
+	}
+	var w struct {
+		Schema        int      `json:"schema"`
+		Kind          string   `json:"kind"`
+		Leaf          string   `json:"leaf"`
+		ExternalRef   string   `json:"external_ref"`
+		Project       string   `json:"project"`
+		ModelTier     string   `json:"model_tier"`
+		TaskType      string   `json:"task_type"`
+		Complexity    string   `json:"complexity"`
+		RequiresTests string   `json:"requires_tests"`
+		SpecSHA256    string   `json:"spec_sha256"`
+		ChangedFiles  []string `json:"changed_files"`
+		DurationS     float64  `json:"duration_s"`
+		Wave          int      `json:"wave"`
+		Timestamp     string   `json:"timestamp"`
+	}
+	if err := json.Unmarshal([]byte(body), &w); err != nil {
+		return LeafProvenance{Schema: 0, Raw: body}
+	}
+	return LeafProvenance{
+		Schema:        1,
+		Kind:          w.Kind,
+		Leaf:          w.Leaf,
+		ExternalRef:   w.ExternalRef,
+		Project:       w.Project,
+		ModelTier:     w.ModelTier,
+		TaskType:      w.TaskType,
+		Complexity:    w.Complexity,
+		RequiresTests: w.RequiresTests,
+		SpecSHA256:    w.SpecSHA256,
+		ChangedFiles:  w.ChangedFiles,
+		DurationS:     w.DurationS,
+		Wave:          w.Wave,
+		Timestamp:     w.Timestamp,
+	}
+}
+
+// probeSchema reads just the "schema" field to decide how to decode the rest.
+// ok is false when body is not a JSON object at all.
+func probeSchema(body string) (int, bool) {
+	var p struct {
+		Schema int `json:"schema"`
+	}
+	if err := json.Unmarshal([]byte(body), &p); err != nil {
+		return 0, false
+	}
+	return p.Schema, true
+}
+
+// compact re-serializes a JSON body to a single line for the Raw view; on any
+// error the original text is returned unchanged.
+func compact(body string) string {
+	var v any
+	if err := json.Unmarshal([]byte(body), &v); err != nil {
+		return body
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return body
+	}
+	return string(b)
+}

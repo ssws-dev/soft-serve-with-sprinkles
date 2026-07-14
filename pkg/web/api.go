@@ -25,6 +25,7 @@ import (
 	"github.com/charmbracelet/soft-serve/pkg/db/models"
 	"github.com/charmbracelet/soft-serve/pkg/gitappraise"
 	"github.com/charmbracelet/soft-serve/pkg/gitbug"
+	"github.com/charmbracelet/soft-serve/pkg/pipeline"
 	"github.com/charmbracelet/soft-serve/pkg/proto"
 	"github.com/charmbracelet/soft-serve/pkg/store"
 	"github.com/charmbracelet/soft-serve/pkg/utils"
@@ -71,6 +72,8 @@ func APIController(_ context.Context, r *mux.Router) {
 	s.HandleFunc("/repos/{repo:.*}/compare", apiCompare).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/reviews/{rev:[0-9a-fA-F]+}", apiReview).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/reviews", apiReviews).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/pipeline/epics/{slug:[a-z0-9-]+}", apiEpicTimeline).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/pipeline/epics", apiEpics).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/wiki", apiWiki).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}", apiGetRepo).Methods(http.MethodGet)
 
@@ -237,6 +240,10 @@ type commitMeta struct {
 	Summary   string         `json:"summary"`
 	When      time.Time      `json:"when"`
 	Signature *signatureMeta `json:"signature,omitempty"`
+	// MachineWritten is true when the commit carries a forge leaf-provenance
+	// note — the "which commits were model-written" flag the log renders as a
+	// badge. Omitted (false) for the common, human-written case.
+	MachineWritten bool `json:"machineWritten,omitempty"`
 }
 
 // signatureMeta is the wire form of a signature verdict on a commit or tag.
@@ -332,6 +339,27 @@ func attachSignatures(ctx context.Context, gr *gitb.Repository, commits []commit
 	for i := range commits {
 		if info, ok := sigs[commits[i].SHA]; ok {
 			commits[i].Signature = si.meta(info)
+		}
+	}
+}
+
+// attachProvenanceFlags marks the machine-written commits in a page — one
+// git-notes read shared across the page. Failures degrade to no badges.
+func attachProvenanceFlags(gr *gitb.Repository, commits []commitMeta) {
+	if len(commits) == 0 {
+		return
+	}
+	set, err := pipeline.ProvenanceCommits(gr.Path)
+	if err != nil {
+		log.Error("api: failed to read provenance notes", "err", err)
+		return
+	}
+	if len(set) == 0 {
+		return
+	}
+	for i := range commits {
+		if set[commits[i].SHA] {
+			commits[i].MachineWritten = true
 		}
 	}
 }
@@ -447,6 +475,7 @@ func apiLog(w http.ResponseWriter, r *http.Request) {
 		out[i] = toCommitMeta(c)
 	}
 	attachSignatures(r.Context(), gr, out)
+	attachProvenanceFlags(gr, out)
 	apiJSON(w, http.StatusOK, map[string]any{
 		"ref":     ref.Name().Short(),
 		"page":    page,
@@ -484,6 +513,20 @@ func apiCommit(w http.ResponseWriter, r *http.Request) {
 	attachSignatures(r.Context(), gr, metas)
 	resp := diffPayload(diff)
 	resp["commit"] = metas[0]
+
+	// Forge repo-native provenance: the gate verdict on this commit (if it is
+	// an epic tip) and the leaf-provenance note (if it is a machine-written
+	// commit). Absent for ordinary commits — the field is then null.
+	if v, ok, err := pipeline.Gate(gr.Path, metas[0].SHA); err == nil && ok {
+		resp["gate"] = v
+	} else {
+		resp["gate"] = nil
+	}
+	if p, ok, err := pipeline.Provenance(gr.Path, metas[0].SHA); err == nil && ok {
+		resp["provenance"] = p
+	} else {
+		resp["provenance"] = nil
+	}
 	apiJSON(w, http.StatusOK, resp)
 }
 
@@ -1186,6 +1229,50 @@ func apiReview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	apiJSON(w, http.StatusOK, rv)
+}
+
+// apiEpics lists the repo's forge pipeline decision chains (read from
+// refs/pipeline/*). A repo the pipeline never touched returns an empty list,
+// not an error.
+func apiEpics(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	epics, err := pipeline.Epics(gr.Path)
+	if err != nil {
+		log.Error("api: failed to read pipeline epics", "repo", rp.Name(), "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to read epics")
+		return
+	}
+	apiJSON(w, http.StatusOK, map[string]any{"epics": epics})
+}
+
+// apiEpicTimeline returns one epic's full decision history (wave chain +
+// journal + gate verdict). An unknown slug 404s.
+func apiEpicTimeline(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	gr, ok := openRepo(w, rp)
+	if !ok {
+		return
+	}
+	tl, found, err := pipeline.EpicTimeline(gr.Path, mux.Vars(r)["slug"])
+	if err != nil {
+		apiError(w, http.StatusBadRequest, "invalid epic")
+		return
+	}
+	if !found {
+		apiError(w, http.StatusNotFound, "epic not found")
+		return
+	}
+	apiJSON(w, http.StatusOK, tl)
 }
 
 // apiIssues lists the repo's git-bug issues (read from refs/bugs/*). A repo
