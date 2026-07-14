@@ -112,11 +112,24 @@ export type Epic = z.infer<typeof epicSchema>
 
 export const epicsSchema = z.object({ epics: z.array(epicSchema) })
 
+// The per-wave outcome tally (forge's WaveReport), present on wave commits whose
+// wave-NNNN.json snapshot was readable.
+export const waveStatsSchema = z.object({
+  landed: z.number(),
+  failed: z.number(),
+  findings: z.number(),
+})
+export type WaveStats = z.infer<typeof waveStatsSchema>
+
 export const waveSchema = z.object({
   sha: z.string(),
   shortSha: z.string(),
   message: z.string(),
   when: z.string(),
+  // "framing" = the human-authorized epic-start commit; "wave" = a checkpoint.
+  kind: z.enum(['framing', 'wave']).optional(),
+  number: z.number().optional(),
+  report: waveStatsSchema.nullish(),
 })
 export type Wave = z.infer<typeof waveSchema>
 
@@ -129,10 +142,15 @@ export const epicTimelineSchema = z.object({
   slug: z.string(),
   tip: z.string(),
   restatedGoal: z.string().optional(),
+  goalAsStated: z.string().optional(),
+  rescoped: z.boolean().optional().default(false),
   approved: z.boolean().nullish(),
   gate: gateVerdictSchema.nullish(),
   waves: z.array(waveSchema),
   journal: z.array(journalEventSchema),
+  // Leaf provenance for each landed leaf, keyed by the leaf's commit id (as it
+  // appears in the journal's leaf_dispatch events).
+  provenance: z.record(z.string(), provenanceSchema).nullish(),
 })
 export type EpicTimeline = z.infer<typeof epicTimelineSchema>
 

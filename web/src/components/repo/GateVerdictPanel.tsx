@@ -10,11 +10,31 @@ function seatGlyph(approve: boolean | null): { glyph: string; className: string 
   return { glyph: '—', className: 'text-neutral-400' }
 }
 
+// firstSentence splits a seat's reasoning into a lead (shown inline) and the
+// remainder (revealed on expand), so long verdicts don't dump walls of text.
+// The split is the first sentence terminator followed by whitespace; a reason
+// that is a single sentence (or has no terminator) has an empty remainder and
+// stays inline.
+function firstSentence(s: string): { head: string; rest: string } {
+  const trimmed = s.trim()
+  const m = trimmed.match(/^([\s\S]*?[.!?])\s+([\s\S]*\S)$/)
+  if (m && m[1].length <= 200) return { head: m[1], rest: m[2] }
+  return { head: trimmed, rest: '' }
+}
+
 // GateVerdictPanel renders a forge pipeline gate verdict as the robot-reviewer
 // counterpart of a human code review: the quorum outcome plus every seat's
 // individual verdict, durable in the repo as a git note. Renders nothing when
-// there is no verdict — safe to embed on every commit page.
-export default function GateVerdictPanel({ gate }: { gate?: GateVerdict | null }) {
+// there is no verdict — safe to embed on every commit page. `hideGoal` drops the
+// restated-goal row where the surrounding view already shows it (the epic
+// timeline header), so it isn't printed twice.
+export default function GateVerdictPanel({
+  gate,
+  hideGoal = false,
+}: {
+  gate?: GateVerdict | null
+  hideGoal?: boolean
+}) {
   if (!gate) return null
 
   // Unknown schema version: show the raw payload rather than a broken panel.
@@ -59,7 +79,7 @@ export default function GateVerdictPanel({ gate }: { gate?: GateVerdict | null }
         )}
       </div>
 
-      {gate.restatedGoal && (
+      {gate.restatedGoal && !hideGoal && (
         <div className="border-b border-black/5 px-4 py-3 text-sm text-neutral-700">
           <span className="text-xs font-medium text-neutral-400">GOAL </span>
           {gate.restatedGoal}
@@ -76,14 +96,32 @@ export default function GateVerdictPanel({ gate }: { gate?: GateVerdict | null }
         <div>
           {seats.map((s, i) => {
             const g = seatGlyph(s.approve)
+            const { head, rest } = firstSentence(s.reason ?? '')
+            const lead = (
+              <>
+                <span className={cx('font-bold', g.className)}>{g.glyph}</span>
+                <span className="font-medium text-neutral-800">{s.provider}</span>
+                {head && <span className="text-neutral-500">— {head}</span>}
+              </>
+            )
             return (
               <div
                 key={`${s.provider}-${i}`}
-                className="flex flex-wrap items-baseline gap-2 border-b border-black/5 px-4 py-2 text-sm last:border-0"
+                className="border-b border-black/5 px-4 py-2 text-sm last:border-0"
               >
-                <span className={cx('font-bold', g.className)}>{g.glyph}</span>
-                <span className="font-medium text-neutral-800">{s.provider}</span>
-                {s.reason && <span className="text-neutral-500">— {s.reason}</span>}
+                {rest ? (
+                  <details className="group">
+                    <summary className="flex cursor-pointer flex-wrap items-baseline gap-2 marker:content-none">
+                      {lead}
+                      <span className="ml-1 text-xs text-neutral-400 group-open:hidden">
+                        more ▾
+                      </span>
+                    </summary>
+                    <p className="mt-1 ml-6 whitespace-pre-wrap text-neutral-500">{s.reason}</p>
+                  </details>
+                ) : (
+                  <div className="flex flex-wrap items-baseline gap-2">{lead}</div>
+                )}
               </div>
             )
           })}

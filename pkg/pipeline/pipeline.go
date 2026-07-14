@@ -27,6 +27,7 @@ package pipeline
 import (
 	"encoding/json"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -100,12 +101,27 @@ type Epic struct {
 	Approved     *bool     `json:"approved,omitempty"`
 }
 
-// Wave is one commit in an epic's decision chain (one wave checkpoint).
+// Wave is one commit in an epic's decision chain. The chain's first commit is
+// the human-authorized framing (Kind "framing"); every later commit is one wave
+// checkpoint (Kind "wave", Number 1..N). Report carries the wave's own
+// landed/failed/findings tally when the snapshot's wave-NNNN.json is readable.
 type Wave struct {
-	SHA      string    `json:"sha"`
-	ShortSHA string    `json:"shortSha"`
-	Message  string    `json:"message"`
-	When     time.Time `json:"when"`
+	SHA      string     `json:"sha"`
+	ShortSHA string     `json:"shortSha"`
+	Message  string     `json:"message"`
+	When     time.Time  `json:"when"`
+	Kind     string     `json:"kind"` // "framing" | "wave"
+	Number   int        `json:"number,omitempty"`
+	Report   *WaveStats `json:"report,omitempty"`
+}
+
+// WaveStats is the per-wave outcome tally read from the run-dir snapshot's
+// wave-NNNN.json (WaveReport): leaves that landed / failed and confirmed review
+// findings. It is the sprinkles-side projection of forge's WaveReport.
+type WaveStats struct {
+	Landed   int `json:"landed"`
+	Failed   int `json:"failed"`
+	Findings int `json:"findings"`
 }
 
 // Timeline is an epic's full decision history: the wave commit chain plus the
@@ -116,10 +132,17 @@ type Timeline struct {
 	Slug         string           `json:"slug"`
 	Tip          string           `json:"tip"`
 	RestatedGoal string           `json:"restatedGoal,omitempty"`
+	GoalAsStated string           `json:"goalAsStated,omitempty"`
+	Rescoped     bool             `json:"rescoped,omitempty"`
 	Approved     *bool            `json:"approved,omitempty"`
 	Gate         *GateVerdict     `json:"gate,omitempty"`
 	Waves        []Wave           `json:"waves"`
 	Journal      []map[string]any `json:"journal"`
+	// Provenance is the leaf-provenance note for each landed leaf, keyed by the
+	// leaf's commit id (as it appears in the journal's leaf_dispatch events), so
+	// the decision log can show how each leaf was produced without a per-row
+	// round trip.
+	Provenance map[string]LeafProvenance `json:"provenance,omitempty"`
 }
 
 var (
@@ -333,19 +356,15 @@ func readEpic(path, slug string) (Epic, bool) {
 		return Epic{}, false
 	}
 	e := Epic{Slug: slug, Tip: tip}
-	if n, err := run(path, "rev-list", "--count", "--end-of-options", ref); err == nil {
-		if c, err := strconv.Atoi(strings.TrimSpace(n)); err == nil {
-			e.Waves = c
-		}
-	}
+	e.Waves = countWaveCommits(path, ref)
 	if ts, err := run(path, "log", "-1", "--format=%cI", "--end-of-options", ref); err == nil {
 		if t, err := time.Parse(time.RFC3339, ts); err == nil {
 			e.UpdatedAt = t
 		}
 	}
-	if goal, approved, ok := readFraming(path, ref); ok {
-		e.RestatedGoal = goal
-		e.Approved = approved
+	if f, ok := readFraming(path, ref); ok {
+		e.RestatedGoal = f.RestatedGoal
+		e.Approved = f.Approved
 	}
 	return e, true
 }
@@ -363,12 +382,16 @@ func EpicTimeline(path, slug string) (Timeline, bool, error) {
 		return Timeline{}, false, nil
 	}
 	tl := Timeline{Slug: slug, Tip: tip, Waves: []Wave{}, Journal: []map[string]any{}}
-	if goal, approved, ok := readFraming(path, ref); ok {
-		tl.RestatedGoal = goal
-		tl.Approved = approved
+	if f, ok := readFraming(path, ref); ok {
+		tl.RestatedGoal = f.RestatedGoal
+		tl.GoalAsStated = f.GoalAsStated
+		tl.Rescoped = f.Rescoped
+		tl.Approved = f.Approved
 	}
 	tl.Waves = readWaves(path, ref)
+	attachWaveStats(path, ref, tl.Waves)
 	tl.Journal = readJournal(path, ref)
+	tl.Provenance = readLeafProvenance(path, tl.Journal)
 	if g, ok := gateForEpic(path, slug); ok {
 		tl.Gate = &g
 	}
@@ -398,9 +421,122 @@ func readWaves(path, ref string) []Wave {
 		if secs, err := strconv.ParseInt(strings.TrimSpace(parts[1]), 10, 64); err == nil {
 			w.When = time.Unix(secs, 0).UTC()
 		}
+		w.Kind, w.Number = classifyWave(w.Message)
 		waves = append(waves, w)
 	}
 	return waves
+}
+
+// waveMsgRe matches the wave commit subject forge writes ("wave N: <slug>"),
+// capturing the wave number. The chain's first commit ("epic start: approved
+// framing") does not match and is classified as framing.
+var waveMsgRe = regexp.MustCompile(`^wave (\d+):`)
+
+// classifyWave labels a chain commit from its subject: the human-authorized
+// framing commit vs a numbered wave checkpoint. An unrecognized subject is
+// treated as a wave with no number, so a wording drift never mislabels a real
+// wave as framing (only the exact "epic start:" prefix is framing).
+func classifyWave(message string) (kind string, number int) {
+	if strings.HasPrefix(message, "epic start:") {
+		return "framing", 0
+	}
+	if m := waveMsgRe.FindStringSubmatch(message); m != nil {
+		if n, err := strconv.Atoi(m[1]); err == nil {
+			return "wave", n
+		}
+	}
+	return "wave", 0
+}
+
+// countWaveCommits counts the numbered wave checkpoints on a chain, excluding
+// the human-authorized framing commit, so the epic summary's wave tally matches
+// what the timeline shows (forge mirrors the framing as the chain's first commit).
+func countWaveCommits(path, ref string) int {
+	out, err := run(path, "log", "--format=%s", "--end-of-options", ref)
+	if err != nil || out == "" {
+		return 0
+	}
+	n := 0
+	for _, subj := range strings.Split(out, "\n") {
+		if kind, _ := classifyWave(subj); kind == "wave" {
+			n++
+		}
+	}
+	return n
+}
+
+// attachWaveStats reads each numbered wave's wave-NNNN.json from the chain-tip
+// snapshot and attaches its landed/failed/findings tally to the matching Wave.
+// Best-effort: a wave whose snapshot is missing or unparsable simply keeps a nil
+// Report (the framing commit and unnumbered waves are skipped).
+func attachWaveStats(path, ref string, waves []Wave) {
+	for i := range waves {
+		if waves[i].Kind != "wave" || waves[i].Number == 0 {
+			continue
+		}
+		file := fmt.Sprintf("wave-%04d.json", waves[i].Number)
+		body, err := run(path, "show", "--end-of-options", ref+":"+file)
+		if err != nil || body == "" {
+			continue
+		}
+		if s, ok := parseWaveStats(body); ok {
+			waves[i].Report = &s
+		}
+	}
+}
+
+// parseWaveStats projects forge's WaveReport out of a wave-NNNN.json body:
+// landed/failed are counted from the leaf outcomes' status, findings from the
+// confirmed-review list. Untrusted input — a body that isn't the shape we expect
+// yields ok=false rather than a misleading zero tally.
+func parseWaveStats(body string) (WaveStats, bool) {
+	var wr struct {
+		Report *struct {
+			Outcomes []struct {
+				Status string `json:"status"`
+			} `json:"outcomes"`
+			Findings []any `json:"findings"`
+		} `json:"report"`
+	}
+	if err := json.Unmarshal([]byte(body), &wr); err != nil || wr.Report == nil {
+		return WaveStats{}, false
+	}
+	s := WaveStats{Findings: len(wr.Report.Findings)}
+	for _, o := range wr.Report.Outcomes {
+		switch o.Status {
+		case "done":
+			s.Landed++
+		case "failed":
+			s.Failed++
+		}
+	}
+	return s, true
+}
+
+// readLeafProvenance fetches the leaf-provenance note for every landed leaf named
+// in the journal (leaf_dispatch, status "done", with a commit id), keyed by that
+// commit id. Commits without a note are omitted; the map is nil when the journal
+// names no landed leaves.
+func readLeafProvenance(path string, journal []map[string]any) map[string]LeafProvenance {
+	var out map[string]LeafProvenance
+	seen := map[string]bool{}
+	for _, ev := range journal {
+		if mStr(ev, "event") != "leaf_dispatch" || mStr(ev, "status") != "done" {
+			continue
+		}
+		commit := mStr(ev, "commit_id")
+		if commit == "" || seen[commit] {
+			continue
+		}
+		seen[commit] = true
+		if p, ok, _ := Provenance(path, commit); ok {
+			if out == nil {
+				out = map[string]LeafProvenance{}
+			}
+			out[commit] = p
+		}
+	}
+	return out
 }
 
 // readJournal parses journal.jsonl from the chain tip. Each line is one JSON
@@ -427,22 +563,39 @@ func readJournal(path, ref string) []map[string]any {
 	return events
 }
 
-// readFraming reads restated_goal / approved from framing.json at ref, if the
-// chain snapshot carries one. Best-effort: a missing or unparsable file yields
-// ok=false.
-func readFraming(path, ref string) (goal string, approved *bool, ok bool) {
+// framingData is the decoded framing.json: the architect's restatement of the
+// human goal, the goal as originally stated, whether the architect re-scoped it,
+// and the approval flag. GoalAsStated/Rescoped surface the human-in-the-loop
+// push-back a reviewer needs to see.
+type framingData struct {
+	RestatedGoal string
+	GoalAsStated string
+	Approved     *bool
+	Rescoped     bool
+}
+
+// readFraming reads framing.json at ref, if the chain snapshot carries one.
+// Best-effort: a missing or unparsable file yields ok=false.
+func readFraming(path, ref string) (framingData, bool) {
 	body, err := run(path, "show", "--end-of-options", ref+":framing.json")
 	if err != nil || body == "" {
-		return "", nil, false
+		return framingData{}, false
 	}
 	var f struct {
 		RestatedGoal string `json:"restated_goal"`
+		GoalAsStated string `json:"goal_as_stated"`
 		Approved     *bool  `json:"approved"`
+		Rescoped     bool   `json:"rescoped"`
 	}
 	if err := json.Unmarshal([]byte(body), &f); err != nil {
-		return "", nil, false
+		return framingData{}, false
 	}
-	return f.RestatedGoal, f.Approved, true
+	return framingData{
+		RestatedGoal: f.RestatedGoal,
+		GoalAsStated: f.GoalAsStated,
+		Approved:     f.Approved,
+		Rescoped:     f.Rescoped,
+	}, true
 }
 
 // gateForEpic finds the gate verdict note whose payload names this epic slug,

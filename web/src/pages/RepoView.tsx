@@ -211,7 +211,12 @@ export default function RepoView() {
               onNavigate={(page) => navigate({ page })}
             />
           ) : onPipelineTab && epicSlug ? (
-            <EpicTimeline repo={repo} slug={epicSlug} onBack={() => navigate({ epic: null })} />
+            <EpicTimeline
+              repo={repo}
+              slug={epicSlug}
+              onBack={() => navigate({ epic: null })}
+              onOpenCommit={(sha) => navigate({ tab: 'commits', sha, epic: null })}
+            />
           ) : onPipelineTab ? (
             <PipelineEpics repo={repo} onOpen={(slug) => navigate({ epic: slug })} />
           ) : onCompareTab ? (

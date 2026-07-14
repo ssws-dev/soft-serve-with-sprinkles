@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -116,7 +117,19 @@ const leafPayload = `{"schema":1,"kind":"leaf","leaf":"Render forge pipeline pro
 	`"changed_files":["pkg/pipeline/pipeline.go","web/src/x.tsx"],"duration_s":42.5,"wave":1,` +
 	`"timestamp":"2026-07-13T00:00:00Z"}`
 
-const framingJSON = `{"restated_goal":"Render pipeline provenance in sprinkles","epic_slug":"demo-epic","approved":true}`
+const framingJSON = `{"restated_goal":"Render pipeline provenance in sprinkles",` +
+	`"goal_as_stated":"show pipeline stuff in the UI","rescoped":true,` +
+	`"epic_slug":"demo-epic","approved":true}`
+
+// wave-NNNN.json snapshots as forge writes them (WaveRecord): landed/failed are
+// derived from outcome status, findings from the confirmed-review list.
+const waveRecord1 = `{"wave":1,"report":{"wave":1,"outcomes":[` +
+	`{"leaf":"Task A","status":"done","commit_id":"aaa111"}],` +
+	`"findings":[],"raw_findings":0}}`
+const waveRecord2 = `{"wave":2,"report":{"wave":2,"outcomes":[` +
+	`{"leaf":"Task A","status":"done","commit_id":"aaa111"},` +
+	`{"leaf":"Task B","status":"failed","reason":"tests failed"}],` +
+	`"findings":[{"slug":"nit","summary":"x","confirmed":true}]}}`
 
 const journalWave1 = `{"event":"leaf_context","leaf":"Task A","deps_landed":[],"chars":100}
 {"event":"leaf_dispatch","leaf":"Task A","status":"done","commit_id":"aaa111"}
@@ -134,11 +147,22 @@ func (f *fixture) seed() (epicTip, leafCommit string) {
 	f.note(gateNoteRef, epicTip, gatePayload)
 	leafCommit = f.commit("feature.go", "package feature", "auto: land Task A")
 	f.note(provenanceNoteRef, leafCommit, leafPayload)
-	f.appendChain("demo-epic", "wave 1", map[string]string{
-		"journal.jsonl": journalWave1, "framing.json": framingJSON,
+
+	// The journal names the real landed-leaf commit so the provenance join
+	// resolves. The chain mirrors forge's layout: a framing commit first, then
+	// one "wave N: <slug>" checkpoint per wave, each snapshotting wave-NNNN.json.
+	jw1 := strings.ReplaceAll(journalWave1, "aaa111", leafCommit)
+	jw2 := strings.ReplaceAll(journalWave2, "aaa111", leafCommit)
+	f.appendChain("demo-epic", "epic start: approved framing", map[string]string{
+		"framing.json": framingJSON,
 	})
-	f.appendChain("demo-epic", "wave 2", map[string]string{
-		"journal.jsonl": journalWave2, "framing.json": framingJSON,
+	f.appendChain("demo-epic", "wave 1: demo-epic", map[string]string{
+		"journal.jsonl": jw1, "framing.json": framingJSON,
+		"wave-0001.json": waveRecord1,
+	})
+	f.appendChain("demo-epic", "wave 2: demo-epic", map[string]string{
+		"journal.jsonl": jw2, "framing.json": framingJSON,
+		"wave-0001.json": waveRecord1, "wave-0002.json": waveRecord2,
 	})
 	return epicTip, leafCommit
 }
@@ -238,7 +262,7 @@ func TestProvenanceCommitsSet(t *testing.T) {
 
 func TestEpicsAndTimeline(t *testing.T) {
 	f := newFixture(t)
-	f.seed()
+	_, leaf := f.seed()
 
 	epics, err := Epics(f.path)
 	if err != nil {
@@ -248,8 +272,9 @@ func TestEpicsAndTimeline(t *testing.T) {
 		t.Fatalf("got %d epics, want 1", len(epics))
 	}
 	e := epics[0]
+	// Two waves — the framing commit ("epic start:") is NOT a wave.
 	if e.Slug != "demo-epic" || e.Waves != 2 {
-		t.Errorf("slug=%q waves=%d", e.Slug, e.Waves)
+		t.Errorf("slug=%q waves=%d, want demo-epic/2 (framing excluded)", e.Slug, e.Waves)
 	}
 	if e.RestatedGoal != "Render pipeline provenance in sprinkles" {
 		t.Errorf("restatedGoal = %q", e.RestatedGoal)
@@ -262,15 +287,51 @@ func TestEpicsAndTimeline(t *testing.T) {
 	if err != nil || !ok {
 		t.Fatalf("EpicTimeline ok=%v err=%v", ok, err)
 	}
-	if len(tl.Waves) != 2 {
-		t.Fatalf("got %d waves, want 2", len(tl.Waves))
+	// Framing + 2 waves = 3 chain commits, newest first.
+	if len(tl.Waves) != 3 {
+		t.Fatalf("got %d chain commits, want 3", len(tl.Waves))
 	}
-	// Newest wave first.
-	if tl.Waves[0].Message != "wave 2" {
-		t.Errorf("first wave message = %q, want 'wave 2'", tl.Waves[0].Message)
+	if tl.Waves[0].Kind != "wave" || tl.Waves[0].Number != 2 {
+		t.Errorf("first commit = %+v, want wave #2", tl.Waves[0])
 	}
 	if tl.Waves[0].When.IsZero() {
 		t.Error("wave commit time is zero")
+	}
+	// The oldest commit is the human-authorized framing, not a wave.
+	last := tl.Waves[len(tl.Waves)-1]
+	if last.Kind != "framing" {
+		t.Errorf("oldest commit kind = %q, want framing", last.Kind)
+	}
+	if n := countWaveKind(tl.Waves); n != 2 {
+		t.Errorf("wave-kind commits = %d, want 2 (framing excluded)", n)
+	}
+	// Per-wave stats read from wave-NNNN.json: wave 2 landed 1, failed 1, 1 finding.
+	if r := tl.Waves[0].Report; r == nil || r.Landed != 1 || r.Failed != 1 || r.Findings != 1 {
+		t.Errorf("wave 2 report = %+v, want landed 1 failed 1 findings 1", r)
+	}
+	if r := tl.Waves[1].Report; r == nil || r.Landed != 1 || r.Failed != 0 || r.Findings != 0 {
+		t.Errorf("wave 1 report = %+v, want landed 1 failed 0 findings 0", r)
+	}
+	if last.Report != nil {
+		t.Errorf("framing commit should carry no wave report, got %+v", last.Report)
+	}
+	// The architect re-scoped the goal — both goals + the flag must surface.
+	if !tl.Rescoped {
+		t.Error("timeline Rescoped = false, want true")
+	}
+	if tl.GoalAsStated != "show pipeline stuff in the UI" {
+		t.Errorf("goalAsStated = %q", tl.GoalAsStated)
+	}
+	if tl.RestatedGoal != "Render pipeline provenance in sprinkles" {
+		t.Errorf("restatedGoal = %q", tl.RestatedGoal)
+	}
+	// The landed leaf's provenance is joined onto its journal commit id.
+	p, ok := tl.Provenance[leaf]
+	if !ok {
+		t.Fatalf("provenance map missing landed leaf commit %s: %v", leaf, tl.Provenance)
+	}
+	if p.ModelTier != "auto-full" {
+		t.Errorf("joined provenance modelTier = %q, want auto-full", p.ModelTier)
 	}
 	// journalWave2 has 6 records.
 	if len(tl.Journal) != 6 {
@@ -285,6 +346,56 @@ func TestEpicsAndTimeline(t *testing.T) {
 	// The gate note names this epic, so the timeline should surface it.
 	if tl.Gate == nil || !tl.Gate.Approved {
 		t.Errorf("timeline gate = %+v, want approved", tl.Gate)
+	}
+}
+
+// countWaveKind counts chain commits classified as real waves (not framing).
+func countWaveKind(waves []Wave) int {
+	n := 0
+	for _, w := range waves {
+		if w.Kind == "wave" {
+			n++
+		}
+	}
+	return n
+}
+
+// TestTimelineJSONShape locks the wire contract the web UI's Zod schema decodes:
+// the new fields must serialize under the exact keys the frontend expects.
+func TestTimelineJSONShape(t *testing.T) {
+	f := newFixture(t)
+	_, leaf := f.seed()
+
+	tl, ok, err := EpicTimeline(f.path, "demo-epic")
+	if err != nil || !ok {
+		t.Fatalf("EpicTimeline ok=%v err=%v", ok, err)
+	}
+	b, err := json.MarshalIndent(tl, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js := string(b)
+	t.Logf("timeline JSON:\n%s", js)
+
+	for _, key := range []string{
+		`"rescoped": true`,
+		`"goalAsStated": "show pipeline stuff in the UI"`,
+		`"kind": "framing"`,
+		`"kind": "wave"`,
+		`"number": 2`,
+		`"report": {`,
+		`"landed": 1`,
+		`"findings": 1`,
+		`"provenance": {`,
+		`"modelTier": "auto-full"`,
+	} {
+		if !strings.Contains(js, key) {
+			t.Errorf("timeline JSON missing %s", key)
+		}
+	}
+	// The provenance map is keyed by the landed leaf's commit id.
+	if !strings.Contains(js, `"`+leaf+`": {`) {
+		t.Errorf("provenance not keyed by leaf commit %s", leaf)
 	}
 }
 
