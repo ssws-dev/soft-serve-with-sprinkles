@@ -115,7 +115,10 @@ as_root "$CUTOVER"
 
 echo "==> Verifying"
 read -r -d '' VERIFY <<'SCRIPT' || true
-curl -sS --retry 20 --retry-delay 1 --retry-connrefused -o /dev/null -w "   livez:   %{http_code}\n" http://localhost:23232/livez
+# --connect-timeout/--max-time bound every attempt so a slow-to-answer start
+# (e.g. a box thrashing under a concurrent CI build) can't wedge the deploy —
+# curl gives up per attempt and the retries stay bounded instead of hanging.
+curl -sS --retry 20 --retry-delay 1 --retry-connrefused --connect-timeout 5 --max-time 10 -o /dev/null -w "   livez:   %{http_code}\n" http://localhost:23232/livez || echo "   livez:   (no healthy response within retry budget)"
 printf "   version: "; /usr/local/bin/soft-sprinkles --version
 printf "   active:  "; systemctl is-active soft-serve
 SCRIPT
