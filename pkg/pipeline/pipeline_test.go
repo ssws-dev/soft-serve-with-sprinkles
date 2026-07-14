@@ -108,9 +108,11 @@ const gatePayload = `{"schema":1,"kind":"gate","epic_slug":"demo-epic","framing_
 	`{"provider":"openai","approve":true,"reason":"ok"},` +
 	`{"provider":"google","approve":false,"reason":"style nit"}],"timestamp":"2026-07-13T00:00:00Z"}`
 
+// requires_tests is a JSON *bool* here, matching what forge actually writes
+// (TaskInfo.requires_tests: bool) — the reader must coerce it, not fail.
 const leafPayload = `{"schema":1,"kind":"leaf","leaf":"Render forge pipeline provenance",` +
 	`"external_ref":"provenance:sprinkles-ui","project":"soft-serve-with-sprinkles","model_tier":"auto-full",` +
-	`"task_type":"feature","complexity":"novel","requires_tests":"Yes","spec_sha256":"sha256:abc123",` +
+	`"task_type":"feature","complexity":"novel","requires_tests":true,"spec_sha256":"sha256:abc123",` +
 	`"changed_files":["pkg/pipeline/pipeline.go","web/src/x.tsx"],"duration_s":42.5,"wave":1,` +
 	`"timestamp":"2026-07-13T00:00:00Z"}`
 
@@ -208,6 +210,10 @@ func TestProvenanceRoundTrip(t *testing.T) {
 	}
 	if p.ModelTier != "auto-full" || p.Wave != 1 || p.DurationS != 42.5 {
 		t.Errorf("tier=%q wave=%d dur=%v", p.ModelTier, p.Wave, p.DurationS)
+	}
+	// requires_tests arrived as a JSON bool — must coerce, not degrade to raw.
+	if p.RequiresTests != "Yes" {
+		t.Errorf("requiresTests = %q, want Yes (coerced from bool true)", p.RequiresTests)
 	}
 	if len(p.ChangedFiles) != 2 {
 		t.Errorf("changedFiles = %v", p.ChangedFiles)

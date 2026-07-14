@@ -469,54 +469,119 @@ func gateForEpic(path, slug string) (GateVerdict, bool) {
 }
 
 // --- payload parsing (untrusted, versioned JSON) ---
+//
+// Payloads are decoded field-by-field out of a generic map rather than into a
+// rigid struct: the forge schema is versioned but its field *types* can still
+// surprise us (e.g. requires_tests ships as a JSON bool, not a string), and a
+// single type mismatch must not fail the whole decode and drop the note to a
+// raw-JSON view. Each accessor coerces what it can and yields a zero value
+// otherwise.
+
+func mStr(m map[string]any, k string) string {
+	s, _ := m[k].(string)
+	return s
+}
+
+func mInt(m map[string]any, k string) int {
+	switch v := m[k].(type) {
+	case float64:
+		return int(v)
+	case int:
+		return v
+	}
+	return 0
+}
+
+func mFloat(m map[string]any, k string) float64 {
+	if v, ok := m[k].(float64); ok {
+		return v
+	}
+	return 0
+}
+
+func mBool(m map[string]any, k string) bool {
+	b, _ := m[k].(bool)
+	return b
+}
+
+func mStrs(m map[string]any, k string) []string {
+	arr, ok := m[k].([]any)
+	if !ok {
+		return nil
+	}
+	out := make([]string, 0, len(arr))
+	for _, e := range arr {
+		if s, ok := e.(string); ok {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// mFlexStr renders a field that may arrive as a string, bool, or number as a
+// display string — forge sends requires_tests as a bool but older/other
+// payloads may use "Yes"/"No".
+func mFlexStr(m map[string]any, k string) string {
+	switch v := m[k].(type) {
+	case string:
+		return v
+	case bool:
+		if v {
+			return "Yes"
+		}
+		return "No"
+	case float64:
+		return strconv.FormatFloat(v, 'f', -1, 64)
+	}
+	return ""
+}
+
+// decodeVersioned parses body into a map and returns it when the schema is the
+// one we know how to read. Otherwise it returns ok=false plus the schema number
+// and raw text (compacted when parseable) so the caller renders it verbatim.
+func decodeVersioned(body string) (m map[string]any, ok bool, rawSchema int, rawBody string) {
+	if err := json.Unmarshal([]byte(body), &m); err != nil {
+		return nil, false, 0, body
+	}
+	if s := mInt(m, "schema"); s != 1 {
+		return nil, false, s, compact(body)
+	}
+	return m, true, 0, ""
+}
 
 // parseGate decodes a gate note body. A body that is not valid JSON, or whose
 // schema is not 1, is returned with only Schema and Raw set so the caller can
 // render it verbatim.
 func parseGate(body string) GateVerdict {
-	schema, ok := probeSchema(body)
+	m, ok, rawSchema, raw := decodeVersioned(body)
 	if !ok {
-		return GateVerdict{Schema: 0, Raw: body}
-	}
-	if schema != 1 {
-		return GateVerdict{Schema: schema, Raw: compact(body)}
-	}
-	var w struct {
-		Schema       int    `json:"schema"`
-		EpicSlug     string `json:"epic_slug"`
-		RestatedGoal string `json:"restated_goal"`
-		Approved     bool   `json:"approved"`
-		Strategy     string `json:"strategy"`
-		Attempted    int    `json:"attempted"`
-		Approvals    int    `json:"approvals"`
-		Providers    []string
-		Blockers     []string
-		Reason       string
-		Seats        []struct {
-			Provider string `json:"provider"`
-			Approve  *bool  `json:"approve"`
-			Reason   string `json:"reason"`
-		}
-		Timestamp string `json:"timestamp"`
-	}
-	if err := json.Unmarshal([]byte(body), &w); err != nil {
-		return GateVerdict{Schema: 0, Raw: body}
+		return GateVerdict{Schema: rawSchema, Raw: raw}
 	}
 	v := GateVerdict{
 		Schema:       1,
-		EpicSlug:     w.EpicSlug,
-		RestatedGoal: w.RestatedGoal,
-		Approved:     w.Approved,
-		Strategy:     w.Strategy,
-		Attempted:    w.Attempted,
-		Approvals:    w.Approvals,
-		Providers:    w.Providers,
-		Blockers:     w.Blockers,
-		Reason:       w.Reason,
-		Timestamp:    w.Timestamp,
+		EpicSlug:     mStr(m, "epic_slug"),
+		RestatedGoal: mStr(m, "restated_goal"),
+		Approved:     mBool(m, "approved"),
+		Strategy:     mStr(m, "strategy"),
+		Attempted:    mInt(m, "attempted"),
+		Approvals:    mInt(m, "approvals"),
+		Providers:    mStrs(m, "providers"),
+		Blockers:     mStrs(m, "blockers"),
+		Reason:       mStr(m, "reason"),
+		Timestamp:    mStr(m, "timestamp"),
 	}
-	for _, s := range w.Seats {
-		v.Seats = append(v.Seats, GateSeat{Provider: s.Provider, Approve: s.Approve, Reason: s.Reason})
+	if seats, ok := m["seats"].([]any); ok {
+		for _, e := range seats {
+			sm, ok := e.(map[string]any)
+			if !ok {
+				continue
+			}
+			seat := GateSeat{Provider: mStr(sm, "provider"), Reason: mStr(sm, "reason")}
+			if b, ok := sm["approve"].(bool); ok {
+				seat.Approve = &b
+			}
+			v.Seats = append(v.Seats, seat)
+		}
 	}
 	return v
 }
@@ -524,60 +589,26 @@ func parseGate(body string) GateVerdict {
 // parseProvenance decodes a leaf note body, degrading to Raw on unknown schema
 // or invalid JSON.
 func parseProvenance(body string) LeafProvenance {
-	schema, ok := probeSchema(body)
+	m, ok, rawSchema, raw := decodeVersioned(body)
 	if !ok {
-		return LeafProvenance{Schema: 0, Raw: body}
-	}
-	if schema != 1 {
-		return LeafProvenance{Schema: schema, Raw: compact(body)}
-	}
-	var w struct {
-		Schema        int      `json:"schema"`
-		Kind          string   `json:"kind"`
-		Leaf          string   `json:"leaf"`
-		ExternalRef   string   `json:"external_ref"`
-		Project       string   `json:"project"`
-		ModelTier     string   `json:"model_tier"`
-		TaskType      string   `json:"task_type"`
-		Complexity    string   `json:"complexity"`
-		RequiresTests string   `json:"requires_tests"`
-		SpecSHA256    string   `json:"spec_sha256"`
-		ChangedFiles  []string `json:"changed_files"`
-		DurationS     float64  `json:"duration_s"`
-		Wave          int      `json:"wave"`
-		Timestamp     string   `json:"timestamp"`
-	}
-	if err := json.Unmarshal([]byte(body), &w); err != nil {
-		return LeafProvenance{Schema: 0, Raw: body}
+		return LeafProvenance{Schema: rawSchema, Raw: raw}
 	}
 	return LeafProvenance{
 		Schema:        1,
-		Kind:          w.Kind,
-		Leaf:          w.Leaf,
-		ExternalRef:   w.ExternalRef,
-		Project:       w.Project,
-		ModelTier:     w.ModelTier,
-		TaskType:      w.TaskType,
-		Complexity:    w.Complexity,
-		RequiresTests: w.RequiresTests,
-		SpecSHA256:    w.SpecSHA256,
-		ChangedFiles:  w.ChangedFiles,
-		DurationS:     w.DurationS,
-		Wave:          w.Wave,
-		Timestamp:     w.Timestamp,
+		Kind:          mStr(m, "kind"),
+		Leaf:          mStr(m, "leaf"),
+		ExternalRef:   mStr(m, "external_ref"),
+		Project:       mStr(m, "project"),
+		ModelTier:     mStr(m, "model_tier"),
+		TaskType:      mStr(m, "task_type"),
+		Complexity:    mStr(m, "complexity"),
+		RequiresTests: mFlexStr(m, "requires_tests"),
+		SpecSHA256:    mStr(m, "spec_sha256"),
+		ChangedFiles:  mStrs(m, "changed_files"),
+		DurationS:     mFloat(m, "duration_s"),
+		Wave:          mInt(m, "wave"),
+		Timestamp:     mStr(m, "timestamp"),
 	}
-}
-
-// probeSchema reads just the "schema" field to decide how to decode the rest.
-// ok is false when body is not a JSON object at all.
-func probeSchema(body string) (int, bool) {
-	var p struct {
-		Schema int `json:"schema"`
-	}
-	if err := json.Unmarshal([]byte(body), &p); err != nil {
-		return 0, false
-	}
-	return p.Schema, true
 }
 
 // compact re-serializes a JSON body to a single line for the Raw view; on any
