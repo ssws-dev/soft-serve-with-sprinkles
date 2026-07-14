@@ -1,17 +1,24 @@
 #!/usr/bin/env bash
 #
 # Deploy soft-serve-with-sprinkles to a Soft Serve VM that uses the Charm apt
-# package + systemd layout (e.g. code-mesh, and later code-public).
+# package + systemd layout (e.g. code-mesh, code-public).
 #
 # It builds the web UI and a static binary, ships it, backs up the data dir,
 # and points the systemd unit at the fork via a drop-in — leaving the distro
 # /usr/bin/soft untouched so rollback is a one-liner.
 #
-# Usage:
-#   scripts/deploy.sh [host]            # build + deploy   (default host: code-mesh)
-#   scripts/deploy.sh rollback [host]   # revert to the distro binary
+# Two transports:
+#   * SSH (default) — ships over scp and runs the cutover via `ssh <host> sudo`.
+#   * Incus (--incus) — for a guest with no login SSH (e.g. code-public, whose
+#     OS login was closed off by the DMZ). Run this ON the Incus host (delphi);
+#     <host> is then the guest NAME and the cutover runs via `incus exec` (root).
 #
-# Assumes: ssh <host> works and the login user has passwordless sudo.
+# Usage:
+#   scripts/deploy.sh [--incus] [host]            # build + deploy   (default host: code-mesh)
+#   scripts/deploy.sh rollback [--incus] [host]   # revert to the distro binary
+#
+# SSH mode assumes:   ssh <host> works and the login user has passwordless sudo.
+# Incus mode assumes: run on the Incus host; `incus exec <guest>` reaches it as root.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -19,16 +26,55 @@ cd "$ROOT"
 
 DROPIN=/etc/systemd/system/soft-serve.service.d/sprinkles.conf
 
-if [ "${1:-}" = "rollback" ]; then
-  HOST="${2:-code-mesh}"
+# --- args: `rollback` (positional), `--incus` (flag), and the host/guest name ---
+INCUS=0
+ROLLBACK=0
+HOST=""
+for arg in "$@"; do
+  case "$arg" in
+    --incus)  INCUS=1 ;;
+    rollback) ROLLBACK=1 ;;
+    -*)       echo "unknown flag: $arg" >&2; exit 2 ;;
+    *)        HOST="$arg" ;;
+  esac
+done
+HOST="${HOST:-code-mesh}"
+FLAG=""; [ "$INCUS" = 1 ] && FLAG="--incus "
+
+# --- transport primitives -----------------------------------------------------
+# ship copies the built binary into the target's /tmp; as_root runs a script as
+# root on the target (incus exec is already root; ssh escalates with sudo).
+
+ship() { # ship <local-file>  ->  <target>:/tmp/soft-sprinkles
+  if [ "$INCUS" = 1 ]; then
+    incus file push "$1" "$HOST/tmp/soft-sprinkles"
+  else
+    scp -o BatchMode=yes "$1" "$HOST:/tmp/soft-sprinkles"
+  fi
+}
+
+as_root() { # as_root <script-text>  — run it as root on the target
+  if [ "$INCUS" = 1 ]; then
+    incus exec "$HOST" -- bash -c "$1"
+  else
+    ssh -o BatchMode=yes "$HOST" "sudo bash -s" <<<"$1"
+  fi
+}
+
+if [ "$INCUS" = 1 ]; then
+  command -v incus >/dev/null 2>&1 || {
+    echo "incus not found — run --incus mode ON the Incus host (delphi)" >&2; exit 1; }
+  incus info "$HOST" >/dev/null 2>&1 || {
+    echo "incus guest '$HOST' not found (are you on the right host?)" >&2; exit 1; }
+fi
+
+if [ "$ROLLBACK" = 1 ]; then
   echo "==> Rolling back $HOST to the distro binary"
-  ssh -o BatchMode=yes "$HOST" \
-    "sudo rm -f $DROPIN && sudo systemctl daemon-reload && sudo systemctl restart soft-serve && systemctl is-active soft-serve"
-  echo "==> Rolled back. (Data backups remain at root's ~/soft-serve-backup-*.tar.gz)"
+  as_root "rm -f $DROPIN && systemctl daemon-reload && systemctl restart soft-serve && systemctl is-active soft-serve"
+  echo "==> Rolled back. (Data backups remain at the guest's /root/soft-serve-backup-*.tar.gz)"
   exit 0
 fi
 
-HOST="${1:-code-mesh}"
 VERSION="$(git describe --tags --always --dirty 2>/dev/null || echo dev)-sprinkles"
 COMMIT="$(git rev-parse --short HEAD 2>/dev/null || echo unknown)"
 CDATE="$(git show -s --format=%cI HEAD 2>/dev/null || true)"
@@ -42,12 +88,13 @@ CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
   -ldflags "-s -w -X main.Version=$VERSION -X main.CommitSHA=$COMMIT -X main.CommitDate=$CDATE" \
   -o /tmp/soft-sprinkles ./cmd/soft
 
-echo "==> Shipping to $HOST"
-scp -o BatchMode=yes /tmp/soft-sprinkles "$HOST:/tmp/soft-sprinkles"
+echo "==> Shipping to $HOST (via $([ "$INCUS" = 1 ] && echo incus || echo ssh))"
+ship /tmp/soft-sprinkles
 rm -f /tmp/soft-sprinkles
 
 echo "==> Installing + cutting over on $HOST (backs up the data dir first)"
-ssh -o BatchMode=yes "$HOST" "sudo bash -s" <<'REMOTE'
+# Quoted heredoc: no local expansion — $TS etc. run on the target.
+read -r -d '' CUTOVER <<'SCRIPT' || true
 set -euo pipefail
 TS=$(date +%Y%m%d-%H%M%S)
 install -m 0755 -o root -g root /tmp/soft-sprinkles /usr/local/bin/soft-sprinkles
@@ -63,13 +110,16 @@ systemctl stop soft-serve
 tar czf "/root/soft-serve-backup-$TS.tar.gz" -C /var/lib soft-serve
 echo "   backup: /root/soft-serve-backup-$TS.tar.gz"
 systemctl start soft-serve
-REMOTE
+SCRIPT
+as_root "$CUTOVER"
 
 echo "==> Verifying"
-ssh -o BatchMode=yes "$HOST" '
-  curl -sS --retry 20 --retry-delay 1 --retry-connrefused -o /dev/null -w "   livez:   %{http_code}\n" http://localhost:23232/livez
-  printf "   version: "; /usr/local/bin/soft-sprinkles --version
-  printf "   active:  "; systemctl is-active soft-serve
-'
+read -r -d '' VERIFY <<'SCRIPT' || true
+curl -sS --retry 20 --retry-delay 1 --retry-connrefused -o /dev/null -w "   livez:   %{http_code}\n" http://localhost:23232/livez
+printf "   version: "; /usr/local/bin/soft-sprinkles --version
+printf "   active:  "; systemctl is-active soft-serve
+SCRIPT
+as_root "$VERIFY"
+
 echo "==> Deployed to $HOST."
-echo "    Rollback: scripts/deploy.sh rollback $HOST"
+echo "    Rollback: scripts/deploy.sh rollback ${FLAG}$HOST"
