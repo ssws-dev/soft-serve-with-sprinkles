@@ -445,6 +445,22 @@ func TestRunLogPages(t *testing.T) {
 	if logPage.Code != http.StatusOK || !strings.Contains(logPage.Body.String(), "fake run of owner/repo") {
 		t.Errorf("/runs/%s = %d: %.200s", runID, logPage.Code, logPage.Body)
 	}
+	// The default view is now the themed HTML page with a state badge.
+	if ct := logPage.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/html") {
+		t.Errorf("log page content-type = %q, want text/html", ct)
+	}
+	if !strings.Contains(logPage.Body.String(), "badge b-success") {
+		t.Errorf("log page missing success badge: %.300s", logPage.Body)
+	}
+
+	// ?raw=1 still streams the untouched plain log for tooling / copy.
+	rawPage := get("/runs/" + runID + "?raw=1")
+	if ct := rawPage.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") {
+		t.Errorf("raw content-type = %q, want text/plain", ct)
+	}
+	if !strings.Contains(rawPage.Body.String(), "fake run of owner/repo") {
+		t.Errorf("raw log missing content: %.200s", rawPage.Body)
+	}
 
 	if w := get("/runs/owner__repo/nope"); w.Code != http.StatusNotFound {
 		t.Errorf("missing run: got %d, want 404", w.Code)

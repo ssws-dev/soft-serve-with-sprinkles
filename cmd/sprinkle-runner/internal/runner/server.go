@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -12,6 +13,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 )
@@ -146,6 +148,9 @@ func (s *Server) handleRunList(w http.ResponseWriter, _ *http.Request) {
 	io.WriteString(w, b.String()) //nolint:errcheck
 }
 
+// handleRunLog serves one run three ways: ?raw=1 streams the plain log.txt
+// (the "view raw" link and any tooling), ?partial=1 returns just the rendered
+// log body for the in-flight poll, and otherwise the full themed page.
 func (s *Server) handleRunLog(w http.ResponseWriter, r *http.Request) {
 	runID := r.PathValue("repo") + "/" + r.PathValue("run")
 	path, ok := s.Runner.LogPath(runID)
@@ -153,8 +158,29 @@ func (s *Server) handleRunLog(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-	http.ServeFile(w, r, path)
+
+	if r.URL.Query().Get("raw") != "" {
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		http.ServeFile(w, r, path)
+		return
+	}
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		http.Error(w, "read log", http.StatusInternalServerError)
+		return
+	}
+	rl := parseActLog(bytes.NewReader(data))
+	res, done := s.Runner.RunResult(runID)
+	pd := buildPageData(runID, res, done)
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("X-Run-State", pd.State)
+	if r.URL.Query().Get("partial") != "" {
+		renderLogBody(w, pd, rl)
+		return
+	}
+	renderRunPage(w, pd, rl)
 }
 
 func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {

@@ -288,6 +288,25 @@ func (r *Runner) LogPath(runID string) (string, bool) {
 
 var runSegmentRe = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9._-]*$`)
 
+// RunResult reads a run's persisted result.json, applying the same segment
+// validation as LogPath. ok is false while the run is still in flight (no
+// result.json yet) or if the ID is malformed.
+func (r *Runner) RunResult(runID string) (*Result, bool) {
+	parts := strings.Split(runID, "/")
+	if len(parts) != 2 || !runSegmentRe.MatchString(parts[0]) || !runSegmentRe.MatchString(parts[1]) {
+		return nil, false
+	}
+	data, err := os.ReadFile(filepath.Join(r.cfg.Workdir, "runs", parts[0], parts[1], "result.json"))
+	if err != nil {
+		return nil, false
+	}
+	var res Result
+	if err := json.Unmarshal(data, &res); err != nil {
+		return nil, false
+	}
+	return &res, true
+}
+
 // ListRuns returns up to limit completed runs, newest first. Runs still in
 // flight have no result.json yet and are skipped.
 func (r *Runner) ListRuns(limit int) []RunInfo {
