@@ -12,8 +12,15 @@ grep 'Test Soft Serve' home.txt
 grep '• Repositories' home.txt
 grep 'No items' home.txt
 
-# test about tab
+# test activity tab
 ui '"\t    q"'
+cp stdout activity.txt
+grep 'Recent activity' activity.txt
+grep 'no activity yet' activity.txt
+
+# test about tab; this fork inserts Activity between Repositories and
+# About, so reaching About takes two tabs rather than one
+ui '"\t\t    q"'
 cp stdout about.txt
 grep 'Create a `.soft-serve` repository and add a `README.md` file' about.txt
 
@@ -40,8 +47,8 @@ grep 'Config' home2.txt
 grep 'Test Soft Serve' home2.txt
 grep 'git clone ssh://localhost:.*/.soft-serve' home2.txt
 
-# test about tab
-ui '"\t      q"'
+# test about tab; two tabs to get past Activity
+ui '"\t\t      q"'
 cp stdout about2.txt
 grep '• About' about2.txt
 grep 'Hello World' about2.txt
