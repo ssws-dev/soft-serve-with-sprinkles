@@ -104,6 +104,20 @@ func serviceLfsBatch(w http.ResponseWriter, r *http.Request) {
 	switch batchRequest.Operation {
 	case lfs.OperationDownload:
 		for _, o := range batchRequest.Objects {
+			// Object IDs become storage paths, so validate before touching the
+			// filesystem.
+			if !o.IsValid() {
+				logger.Error("invalid object", "oid", o.Oid, "repo", name)
+				objects = append(objects, &lfs.ObjectResponse{
+					Pointer: o,
+					Error: &lfs.ObjectError{
+						Code:    http.StatusUnprocessableEntity,
+						Message: "invalid object",
+					},
+				})
+				continue
+			}
+
 			exist, err := strg.Exists(path.Join("objects", o.RelativePath()))
 			if err != nil && !errors.Is(err, fs.ErrNotExist) {
 				logger.Error("error getting object stat", "oid", o.Oid, "repo", name, "err", err)
@@ -138,7 +152,7 @@ func serviceLfsBatch(w http.ResponseWriter, r *http.Request) {
 						Message: "size mismatch",
 					},
 				})
-			} else if o.IsValid() {
+			} else {
 				download := &lfs.Link{
 					Href: fmt.Sprintf("%s/%s", baseHref, o.Oid),
 				}
@@ -165,15 +179,6 @@ func serviceLfsBatch(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 				}
-			} else {
-				logger.Error("invalid object", "oid", o.Oid, "repo", name)
-				objects = append(objects, &lfs.ObjectResponse{
-					Pointer: o,
-					Error: &lfs.ObjectError{
-						Code:    http.StatusUnprocessableEntity,
-						Message: "invalid object",
-					},
-				})
 			}
 		}
 	case lfs.OperationUpload:
@@ -302,6 +307,17 @@ func serviceLfsBasicUpload(w http.ResponseWriter, r *http.Request) {
 	}
 
 	ctx := r.Context()
+
+	// Checked in withAccess too. Repeated here so a routing or middleware
+	// mistake cannot turn into an unauthenticated write.
+	if access.FromContext(ctx) < access.ReadWriteAccess {
+		askCredentials(w, r)
+		renderJSON(w, http.StatusForbidden, lfs.ErrorResponse{
+			Message: "write access required",
+		})
+		return
+	}
+
 	oid := mux.Vars(r)["oid"]
 	cfg := config.FromContext(ctx)
 	be := backend.FromContext(ctx)
@@ -394,6 +410,16 @@ func serviceLfsBasicVerify(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Object IDs become storage paths, so validate before touching the
+	// filesystem.
+	if !pointer.IsValid() {
+		logger.Error("invalid object", "oid", pointer.Oid)
+		renderJSON(w, http.StatusUnprocessableEntity, lfs.ErrorResponse{
+			Message: "invalid object",
+		})
+		return
+	}
+
 	cfg := config.FromContext(ctx)
 	dbx := db.FromContext(ctx)
 	datastore := store.FromContext(ctx)
@@ -424,7 +450,7 @@ func serviceLfsBasicVerify(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		if pointer.IsValid() && stat.Size() == pointer.Size {
+		if stat.Size() == pointer.Size {
 			renderStatus(http.StatusOK)(w, nil)
 			return
 		}
@@ -463,6 +489,16 @@ func serviceLfsLocksCreate(w http.ResponseWriter, r *http.Request) {
 
 	ctx := r.Context()
 	logger := log.FromContext(ctx).WithPrefix("http.lfs-locks")
+
+	// Checked in withAccess too. Repeated here so a routing or middleware
+	// mistake cannot turn into an unauthorized lock.
+	if access.FromContext(ctx) < access.ReadWriteAccess {
+		askCredentials(w, r)
+		renderJSON(w, http.StatusForbidden, lfs.ErrorResponse{
+			Message: "write access required",
+		})
+		return
+	}
 
 	var req lfs.LockCreateRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -608,7 +644,7 @@ func serviceLfsLocksGet(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if id > 0 {
-		lock, err := datastore.GetLFSLockByID(ctx, dbx, id)
+		lock, err := datastore.GetLFSLockByID(ctx, dbx, repo.ID(), id)
 		if err != nil {
 			if errors.Is(err, db.ErrRecordNotFound) {
 				renderJSON(w, http.StatusNotFound, lfs.ErrorResponse{
@@ -874,8 +910,9 @@ func serviceLfsLocksDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// The lock being deleted
-	lock, err := datastore.GetLFSLockByID(ctx, dbx, lockID)
+	// The lock being deleted. Looked up scoped to this repository so that a
+	// lock ID belonging to another repository cannot be read through it.
+	lock, err := datastore.GetLFSLockByID(ctx, dbx, repo.ID(), lockID)
 	if err != nil {
 		logger.Error("error getting lock", "err", err)
 		renderJSON(w, http.StatusNotFound, lfs.ErrorResponse{

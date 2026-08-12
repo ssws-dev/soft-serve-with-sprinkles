@@ -19,19 +19,30 @@ import (
 	"github.com/charmbracelet/soft-serve/pkg/hooks"
 	"github.com/charmbracelet/soft-serve/pkg/lfs"
 	"github.com/charmbracelet/soft-serve/pkg/proto"
+	"github.com/charmbracelet/soft-serve/pkg/ssrf"
 	"github.com/charmbracelet/soft-serve/pkg/storage"
 	"github.com/charmbracelet/soft-serve/pkg/task"
 	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"github.com/charmbracelet/soft-serve/pkg/webhook"
 )
 
-func validateImportRemote(remote string) error {
+// validateImportRemote validates an import remote against private, internal,
+// and loopback ranges, and returns the git environment that must be applied to
+// the clone subprocess for that validation to hold.
+func validateImportRemote(remote string) ([]string, error) {
 	endpoint, err := lfs.NewEndpoint(remote)
 	if err != nil || endpoint.Host == "" {
-		return proto.ErrInvalidRemote
+		return nil, proto.ErrInvalidRemote
 	}
 
-	return nil
+	// Validate the remote as given rather than the LFS endpoint, which has
+	// already had its scheme rewritten and its path rewritten to /info/lfs.
+	v, err := ssrf.ValidateGitRemote(remote)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", proto.ErrInvalidRemote, err)
+	}
+
+	return ssrf.GitEnv(v), nil
 }
 
 // CreateRepository creates a new repository.
@@ -51,6 +62,20 @@ func (d *Backend) CreateRepository(ctx context.Context, name string, user proto.
 	}
 
 	if err := d.db.TransactionContext(ctx, func(tx *db.Tx) error {
+		if userID == 0 {
+			// Anonymous callers (e.g. an anon-access/allow-keyless
+			// override) have no user of their own, but repos.user_id is
+			// NOT NULL. Fall back to the default admin as owner, the same
+			// "ownerless repos belong to the first admin" idiom already
+			// used when migrating repos from the pre-user schema (see
+			// 0001_create_tables.go).
+			adminID, err := d.defaultAdminUserID(ctx, tx)
+			if err != nil {
+				return err
+			}
+			userID = adminID
+		}
+
 		if err := d.store.CreateRepo(
 			ctx,
 			tx,
@@ -97,6 +122,31 @@ func (d *Backend) CreateRepository(ctx context.Context, name string, user proto.
 	return d.Repository(ctx, name)
 }
 
+// defaultAdminUserID returns the ID of the lowest-ID admin user, used to
+// own repositories created by callers with no user of their own (anonymous
+// access via an anon-access/allow-keyless override). The migration that
+// seeds the initial database always creates an admin user, so this should
+// never fail to find one in practice.
+func (d *Backend) defaultAdminUserID(ctx context.Context, tx *db.Tx) (int64, error) {
+	users, err := d.store.GetAllUsers(ctx, tx)
+	if err != nil {
+		return 0, err
+	}
+
+	var adminID int64
+	for _, u := range users {
+		if u.Admin && (adminID == 0 || u.ID < adminID) {
+			adminID = u.ID
+		}
+	}
+
+	if adminID == 0 {
+		return 0, errors.New("no admin user found to own anonymous repository")
+	}
+
+	return adminID, nil
+}
+
 // ImportRepository imports a repository from remote.
 // XXX: This a expensive operation and should be run in a goroutine.
 func (d *Backend) ImportRepository(_ context.Context, name string, user proto.User, remote string, opts proto.RepositoryOptions) (proto.Repository, error) {
@@ -106,8 +156,18 @@ func (d *Backend) ImportRepository(_ context.Context, name string, user proto.Us
 	}
 
 	remote = utils.Sanitize(remote)
-	if err := validateImportRemote(remote); err != nil {
+	remoteEnv, err := validateImportRemote(remote)
+	if err != nil {
 		return nil, err
+	}
+
+	// The LFS endpoint is user-supplied and gets persisted to the repo config,
+	// where the mirror job later reads it. Validate it up front rather than
+	// relying on the LFS client to refuse the dial.
+	if opts.LFSEndpoint != "" {
+		if _, err := ssrf.ValidateGitRemote(opts.LFSEndpoint); err != nil {
+			return nil, fmt.Errorf("%w: %w", proto.ErrInvalidRemote, err)
+		}
 	}
 
 	rp := filepath.Join(d.repoPath(name))
@@ -127,6 +187,16 @@ func (d *Backend) ImportRepository(_ context.Context, name string, user proto.Us
 	d.manager.Add(tid, func(ctx context.Context) (err error) {
 		ctx = proto.WithUserContext(ctx, user)
 
+		// remoteEnv carries the SSRF guard: it disables redirect following
+		// and pins the validated address. Without it the clone can reach a
+		// different host than the one validated above.
+		cloneEnv := append(remoteEnv,
+			fmt.Sprintf(`GIT_SSH_COMMAND=ssh -o UserKnownHostsFile="%s" -o StrictHostKeyChecking=no -i "%s"`,
+				filepath.Join(d.cfg.DataPath, "ssh", "known_hosts"),
+				d.cfg.SSH.ClientKeyPath,
+			),
+		)
+
 		copts := git.CloneOptions{
 			Bare:   true,
 			Mirror: opts.Mirror,
@@ -134,12 +204,7 @@ func (d *Backend) ImportRepository(_ context.Context, name string, user proto.Us
 			CommandOptions: git.CommandOptions{
 				Timeout: -1,
 				Context: ctx,
-				Envs: []string{
-					fmt.Sprintf(`GIT_SSH_COMMAND=ssh -o UserKnownHostsFile="%s" -o StrictHostKeyChecking=no -i "%s"`,
-						filepath.Join(d.cfg.DataPath, "ssh", "known_hosts"),
-						d.cfg.SSH.ClientKeyPath,
-					),
-				},
+				Envs:    cloneEnv,
 			},
 		}
 

@@ -4,6 +4,7 @@ import (
 	"os"
 	"testing"
 
+	"github.com/charmbracelet/soft-serve/pkg/access"
 	"github.com/matryer/is"
 )
 
@@ -80,6 +81,29 @@ func TestCustomConfigLocation(t *testing.T) {
 	is.Equal(cfg.Name, "Soft Serve")
 }
 
+func TestDefaultRepoDisabledByDefault(t *testing.T) {
+	is := is.New(t)
+	is.Equal(DefaultConfig().DefaultRepo, "")
+}
+
+func TestParseDefaultRepo(t *testing.T) {
+	is := is.New(t)
+	is.NoErr(os.Setenv("SOFT_SERVE_DEFAULT_REPO", "gitops"))
+	t.Cleanup(func() {
+		is.NoErr(os.Unsetenv("SOFT_SERVE_DEFAULT_REPO"))
+	})
+	cfg := DefaultConfig()
+	is.NoErr(cfg.ParseEnv())
+	is.Equal(cfg.DefaultRepo, "gitops")
+}
+
+func TestParseDefaultRepoFromFile(t *testing.T) {
+	is := is.New(t)
+	cfg := &Config{DataPath: t.TempDir()}
+	is.NoErr(parseFile(cfg, "testdata/config_default_repo.yaml"))
+	is.Equal(cfg.DefaultRepo, "gitops")
+}
+
 func TestParseMultipleHeaders(t *testing.T) {
 	is := is.New(t)
 	is.NoErr(os.Setenv("SOFT_SERVE_HTTP_CORS_ALLOWED_HEADERS", "Accept,Accept-Language,User-Agent"))
@@ -123,4 +147,71 @@ func TestParseMultipleMethods(t *testing.T) {
 		"POST",
 		"PUT",
 	})
+}
+
+func TestAnonAccessEnvUnsetByDefault(t *testing.T) {
+	is := is.New(t)
+	cfg := DefaultConfig()
+	is.NoErr(cfg.ParseEnv())
+	// nil is the "no override" sentinel.
+	is.True(cfg.AnonAccess == nil)
+}
+
+func TestParseAnonAccessEnv(t *testing.T) {
+	is := is.New(t)
+	is.NoErr(os.Setenv("SOFT_SERVE_ANON_ACCESS", access.AdminAccess.String()))
+	t.Cleanup(func() {
+		is.NoErr(os.Unsetenv("SOFT_SERVE_ANON_ACCESS"))
+	})
+	cfg := DefaultConfig()
+	is.NoErr(cfg.ParseEnv())
+	is.True(cfg.AnonAccess != nil)
+	is.Equal(*cfg.AnonAccess, access.AdminAccess)
+}
+
+// An invalid anon-access level is rejected at parse time by AccessLevel's
+// TextUnmarshaler, so it never reaches Validate as a bad value.
+func TestParseRejectsInvalidAnonAccess(t *testing.T) {
+	is := is.New(t)
+	is.NoErr(os.Setenv("SOFT_SERVE_ANON_ACCESS", "not-a-real-access-level"))
+	t.Cleanup(func() {
+		is.NoErr(os.Unsetenv("SOFT_SERVE_ANON_ACCESS"))
+	})
+	cfg := DefaultConfig()
+	err := cfg.ParseEnv()
+	is.True(err != nil)
+}
+
+func TestAllowKeylessEnvUnsetByDefault(t *testing.T) {
+	is := is.New(t)
+	cfg := DefaultConfig()
+	is.NoErr(cfg.ParseEnv())
+	// nil is the "no override" sentinel — distinct from an explicit false.
+	is.True(cfg.AllowKeyless == nil)
+}
+
+func TestParseAllowKeylessEnvTrue(t *testing.T) {
+	is := is.New(t)
+	is.NoErr(os.Setenv("SOFT_SERVE_ALLOW_KEYLESS", "true"))
+	t.Cleanup(func() {
+		is.NoErr(os.Unsetenv("SOFT_SERVE_ALLOW_KEYLESS"))
+	})
+	cfg := DefaultConfig()
+	is.NoErr(cfg.ParseEnv())
+	is.True(cfg.AllowKeyless != nil)
+	is.Equal(*cfg.AllowKeyless, true)
+}
+
+func TestParseAllowKeylessEnvFalse(t *testing.T) {
+	is := is.New(t)
+	is.NoErr(os.Setenv("SOFT_SERVE_ALLOW_KEYLESS", "false"))
+	t.Cleanup(func() {
+		is.NoErr(os.Unsetenv("SOFT_SERVE_ALLOW_KEYLESS"))
+	})
+	cfg := DefaultConfig()
+	is.NoErr(cfg.ParseEnv())
+	// Explicit false must survive as a real override, not collapse back to
+	// "unset" — that's the whole reason this field is a *bool.
+	is.True(cfg.AllowKeyless != nil)
+	is.Equal(*cfg.AllowKeyless, false)
 }
