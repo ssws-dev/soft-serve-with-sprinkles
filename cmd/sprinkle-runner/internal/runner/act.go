@@ -48,6 +48,56 @@ func (e *ActExecutor) cloneURL(repo string) (string, error) {
 	return u.String(), nil
 }
 
+// checkoutWorkspace populates src with the repo at job.SHA, shallow where it
+// can be, and leaves a real ref behind for act to copy.
+func checkoutWorkspace(ctx context.Context, src, cloneURL string, job Job, logw io.Writer) error {
+	git := func(args ...string) error {
+		cmd := exec.CommandContext(ctx, "git", args...)
+		cmd.Dir = src
+		cmd.Stdout = logw
+		cmd.Stderr = logw
+		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
+		return cmd.Run()
+	}
+
+	if err := git("init", "-q"); err != nil {
+		return fmt.Errorf("git init: %w", err)
+	}
+	if err := git("remote", "add", "origin", cloneURL); err != nil {
+		return fmt.Errorf("git remote add: %w", err)
+	}
+	// The pushed SHA is normally the advertised tip, so fetching it directly
+	// works and stays shallow. If a later push superseded it, fall back to
+	// fetching the ref with history and picking the SHA out of that.
+	if err := git("fetch", "-q", "--depth", "1", "origin", job.SHA); err != nil {
+		fmt.Fprintf(logw, "sprinkle-runner: direct SHA fetch failed, fetching %s\n", job.Ref)
+		if err := git("fetch", "-q", "--depth", "100", "origin", job.Ref); err != nil {
+			return fmt.Errorf("git fetch %s: %w", job.Ref, err)
+		}
+	}
+	// Fetching a bare SHA writes no ref, so refs/ ends up holding nothing but
+	// the empty heads/ and tags/ directories git created. act copies the
+	// workspace into the container by walking files, which skips empty
+	// directories, so refs/ never arrives and git inside the container rejects
+	// the tree with "not a git repository". That surfaced far from its cause:
+	// `go build` could not stamp VCS info and reported only "error obtaining
+	// VCS status: exit status 128". Materialising the pushed ref puts a real
+	// file under refs/ and keeps the whole directory in the copy.
+	if err := git("update-ref", job.Ref, job.SHA); err != nil {
+		return fmt.Errorf("git update-ref %s: %w", job.Ref, err)
+	}
+	// Check out the branch itself where there is one, so HEAD is attached and
+	// act can name the ref, matching what a GitHub runner would see.
+	if branch, ok := strings.CutPrefix(job.Ref, "refs/heads/"); ok {
+		if err := git("checkout", "-q", branch); err != nil {
+			return fmt.Errorf("git checkout %s: %w", branch, err)
+		}
+	} else if err := git("-c", "advice.detachedHead=false", "checkout", "-q", "--detach", job.SHA); err != nil {
+		return fmt.Errorf("git checkout %s: %w", job.SHA, err)
+	}
+	return nil
+}
+
 // Execute implements Executor. The returned exit code is act's (non-zero when
 // a workflow fails); err means the run itself couldn't happen.
 func (e *ActExecutor) Execute(ctx context.Context, job Job, logw io.Writer) (int, error) {
@@ -67,32 +117,8 @@ func (e *ActExecutor) Execute(ctx context.Context, job Job, logw io.Writer) (int
 		return 0, err
 	}
 
-	git := func(args ...string) error {
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Dir = src
-		cmd.Stdout = logw
-		cmd.Stderr = logw
-		cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0")
-		return cmd.Run()
-	}
-
-	if err := git("init", "-q"); err != nil {
-		return 0, fmt.Errorf("git init: %w", err)
-	}
-	if err := git("remote", "add", "origin", cloneURL); err != nil {
-		return 0, fmt.Errorf("git remote add: %w", err)
-	}
-	// The pushed SHA is normally the advertised tip, so fetching it directly
-	// works and stays shallow. If a later push superseded it, fall back to
-	// fetching the ref with history and picking the SHA out of that.
-	if err := git("fetch", "-q", "--depth", "1", "origin", job.SHA); err != nil {
-		fmt.Fprintf(logw, "sprinkle-runner: direct SHA fetch failed, fetching %s\n", job.Ref)
-		if err := git("fetch", "-q", "--depth", "100", "origin", job.Ref); err != nil {
-			return 0, fmt.Errorf("git fetch %s: %w", job.Ref, err)
-		}
-	}
-	if err := git("-c", "advice.detachedHead=false", "checkout", "-q", "--detach", job.SHA); err != nil {
-		return 0, fmt.Errorf("git checkout %s: %w", job.SHA, err)
+	if err := checkoutWorkspace(ctx, src, cloneURL, job, logw); err != nil {
+		return 0, err
 	}
 
 	// Most repos have no workflows — succeed quietly without touching Docker.

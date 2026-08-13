@@ -24,14 +24,6 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # Containerised runners hand the checkout to a different uid than the one
-      # git runs as, and git then refuses the repo. `go build` stamps VCS info
-      # by shelling out to git and reports only "error obtaining VCS status:
-      # exit status 128" when that happens, so the cause is invisible without
-      # this. Harmless on GitHub, where the ownership already matches.
-      - name: Trust the workspace
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
-
       - name: Build
         run: go build ./...
 
@@ -59,9 +51,6 @@ jobs:
         with:
           go-version-file: go.mod
           cache: true
-
-      - name: Trust the workspace
-        run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Tidy Go modules
         run: go mod tidy
