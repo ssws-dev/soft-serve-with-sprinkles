@@ -473,6 +473,24 @@ environment or `ci.env`:
 - Per-repo `.d/` scripts are recreated empty when a repo is deleted and
   re-created — re-install the gate after recreating a repo.
 
+**Installed on this repo (code-public, 2026-08-13).**
+`refs/heads/main` of `natorinator/soft-serve-with-sprinkles` is gated, with
+`REQUIRED_CONTEXT="sprinkle-runner"` so the verdict has to come from the
+runner rather than from any status that happens to be green. Config lives in
+`/var/lib/soft-serve/ci.env` (mode 0600, owned by `soft-serve`, carrying a
+read token because the repo is private); the hook is
+`…/repos/natorinator/soft-serve-with-sprinkles.git/hooks/pre-receive.d/require-ci`.
+
+Day-to-day this means **`main` can no longer take a commit CI has not already
+seen**. The flow is: push the work to a branch, let the runner go green on that
+exact SHA, then fast-forward `main` and push. A run currently takes ~20 minutes
+with jobs serialised.
+
+If the runner is down or wedged and `main` must move anyway, the escape hatch
+is on the server, not in git: either add the pusher to `BYPASS_USERS` in
+`ci.env`, or `chmod -x` the `require-ci` hook, push, and restore it. Both need
+root on code-public, which means `incus exec code-public` from delphi.
+
 ---
 
 ## Recipes at a glance
