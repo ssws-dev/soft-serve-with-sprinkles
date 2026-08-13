@@ -62,6 +62,7 @@ func TestEventPayload(t *testing.T) {
 		var got struct {
 			Ref        string `json:"ref"`
 			After      string `json:"after"`
+			Act        bool   `json:"act"`
 			Repository struct {
 				FullName string `json:"full_name"`
 			} `json:"repository"`
@@ -71,6 +72,11 @@ func TestEventPayload(t *testing.T) {
 		}
 		if got.Ref != ref || got.After != testSHA || got.Repository.FullName != "owner/repo" {
 			t.Errorf("payload mismatch for %s: %+v", ref, got)
+		}
+		// Workflows gate GitHub-only jobs on `!github.event.act`; without this
+		// marker those jobs run under act and fail on things act cannot do.
+		if !got.Act {
+			t.Errorf("payload for %s is missing the act marker", ref)
 		}
 	}
 }

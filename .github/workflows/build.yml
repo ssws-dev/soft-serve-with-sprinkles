@@ -7,10 +7,20 @@ on:
   pull_request:
 
 jobs:
+  # github.event.act is set only by this fork's sprinkle-runner (see
+  # cmd/sprinkle-runner EventPayload); on GitHub it is absent and these run
+  # normally. Reused workflows get their source copied into the act container
+  # without a .git directory, so this one's "Check for changes" step fails as a
+  # git usage error rather than a real diff. sprinkles-ci.yml carries an
+  # equivalent tidy check that does work under act.
   build:
+    if: ${{ !github.event.act }}
     uses: charmbracelet/meta/.github/workflows/build.yml@main
 
+  # goreleaser needs GORELEASER_KEY and a working buildx; neither exists on the
+  # self-hosted runner, where it fails on a docker socket deadline.
   snapshot:
+    if: ${{ !github.event.act }}
     uses: charmbracelet/meta/.github/workflows/snapshot.yml@main
     secrets:
       goreleaser_key: ${{ secrets.GORELEASER_KEY }}

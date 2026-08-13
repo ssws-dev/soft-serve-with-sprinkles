@@ -7,7 +7,13 @@ on:
   pull_request:
 
 jobs:
+  # Skipped on this fork's self-hosted runner (see build.yml for the marker):
+  # act runs every job on one Docker host, so this job's postgres service and
+  # build.yml's test_postgres both try to bind host port 5432 and whichever
+  # starts second dies. test_postgres keeps the postgres coverage under act;
+  # the codecov upload here needs a token we do not have locally anyway.
   coverage:
+    if: ${{ !github.event.act }}
     strategy:
       matrix:
         os: [ubuntu-latest] # TODO: add macos & windows

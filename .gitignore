@@ -1,5 +1,6 @@
 cmd/soft/soft
 /soft
+/sprinkle-runner
 .ssh
 .repos
 /dist

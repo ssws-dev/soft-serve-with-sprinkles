@@ -1,0 +1,59 @@
+name: sprinkles-ci
+
+# The CI signal for this fork.
+#
+# build.yml and coverage.yml are upstream's and lean on things only github.com
+# provides — workflows reused from charmbracelet/meta, a goreleaser key, a
+# codecov token — so under this fork's self-hosted act runner they are skipped
+# (see the github.event.act marker in build.yml). Everything here is written to
+# behave identically on GitHub and under act, so a red run means the code is
+# broken rather than the environment.
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build
+        run: go build ./...
+
+      - name: Vet
+        run: go vet ./...
+
+      # ./... includes testscript/, which boots a real server and drives it
+      # over SSH and HTTP. Nothing in CI ran that suite before, which is how
+      # TestScript/ui-home sat broken for weeks after the Activity tab landed.
+      # It dominates the runtime, hence the raised timeout.
+      - name: Test
+        run: go test -timeout 20m ./...
+
+  # Stands in for the "Tidy Go modules" + "Check for changes" pair in the
+  # reused charmbracelet/meta build workflow, which cannot run under act: act
+  # copies a reused workflow's source into the container without .git, so its
+  # git diff exits 129 on a usage error. A workflow defined in this repo does
+  # get a real .git, so the same check works here.
+  tidy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Tidy Go modules
+        run: go mod tidy
+
+      - name: Check for changes
+        run: git diff --exit-code

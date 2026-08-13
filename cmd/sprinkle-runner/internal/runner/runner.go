@@ -28,10 +28,19 @@ type Job struct {
 // EventPayload renders the synthetic GitHub push event handed to act, so
 // github.ref / github.sha are faithful inside the job. Tag refs stay push
 // events — the payload's ref carries the tag.
+//
+// The "act" marker lets a workflow skip jobs that only make sense on real
+// GitHub — goreleaser snapshots, codecov uploads, workflows reused from
+// another repo — with `if: ${{ !github.event.act }}`. A job-level `if` cannot
+// read the `env` context, so act's own ACT=true environment variable is not
+// usable there; only the event payload is in scope, and this runner owns it.
+// On GitHub the key is simply absent, so the guard evaluates true and the job
+// runs as normal.
 func (j Job) EventPayload() ([]byte, error) {
 	return json.Marshal(map[string]any{
 		"ref":   j.Ref,
 		"after": j.SHA,
+		"act":   true,
 		"repository": map[string]any{
 			"full_name": j.Repo,
 		},
