@@ -11,7 +11,10 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Publishes releases; must never run on the self-hosted runner. act also
+  # ignores the tag filter above when handed a synthetic push event.
   goreleaser:
+    if: ${{ !github.event.act }}
     uses: charmbracelet/meta/.github/workflows/goreleaser.yml@main
     secrets:
       docker_username: ${{ secrets.DOCKERHUB_USERNAME }}

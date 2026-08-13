@@ -56,10 +56,14 @@ func TestMain(m *testing.M) {
 		binPath += ".exe"
 	}
 
-	// Build the soft binary with -cover flag.
+	// Build the soft binary with -cover flag. Forward the compiler's own
+	// output: without it a failure here reports only "exit status 1", which
+	// says nothing about what went wrong and is invisible in CI logs.
 	cmd := PrepareBuildCommand(binPath)
+	cmd.Stdout = os.Stderr
+	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		fmt.Fprintf(os.Stderr, "failed to build soft-serve binary: %s", err)
+		fmt.Fprintf(os.Stderr, "failed to build soft-serve binary: %s\n", err)
 		os.Exit(1)
 	}
 

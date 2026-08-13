@@ -4,7 +4,10 @@ on:
   pull_request:
 
 jobs:
+  # Reused from another repo, so act copies its source in without .git and
+  # its checkout step fails outright. See build.yml for the marker.
   lint:
+    if: ${{ !github.event.act }}
     uses: charmbracelet/meta/.github/workflows/lint.yml@main
     with:
       golangci_path: .golangci.yml

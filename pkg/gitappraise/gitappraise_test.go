@@ -45,6 +45,13 @@ func fixture(t *testing.T) (string, string) {
 	t.Helper()
 	dir := t.TempDir()
 	runGit(t, dir, "init", "-b", "main")
+	// runGit passes an identity in the environment, but git-appraise shells out
+	// to git through its own repository.GitRepo, which does not inherit it. On
+	// a developer machine a global user.name/user.email covers that; a CI
+	// container has neither and every note write fails with "Author identity
+	// unknown". Write the identity into the repo so the fixture stands alone.
+	runGit(t, dir, "config", "user.name", "Test")
+	runGit(t, dir, "config", "user.email", "test@example.com")
 	commitFile(t, dir, "README.md", "base\n", "base")
 	runGit(t, dir, "checkout", "-q", "-b", "feature")
 	sha := commitFile(t, dir, "work.txt", "work\n", "feat: work")

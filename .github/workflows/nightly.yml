@@ -6,7 +6,9 @@ on:
       - main
 
 jobs:
+  # Needs Docker Hub, goreleaser and macOS signing secrets: GitHub only.
   nightly:
+    if: ${{ !github.event.act }}
     uses: charmbracelet/meta/.github/workflows/nightly.yml@main
     secrets:
       docker_username: ${{ secrets.DOCKERHUB_USERNAME }}
