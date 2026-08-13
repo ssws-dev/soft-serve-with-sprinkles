@@ -42,12 +42,18 @@ overall() {
     echo ""
     return
   fi
+  # No match means "no status yet", which is a normal answer here, not an
+  # error — but grep exits 1 on no match and `head` can leave grep with a
+  # SIGPIPE, either of which trips pipefail. Without the `|| true` the caller's
+  # `state=$(overall …)` assignment fails and `set -e` kills the hook before it
+  # can explain itself: the push is refused with no reason shown, which is the
+  # most common case of all (a fresh commit CI has not seen).
   if [ -n "${REQUIRED_CONTEXT:-}" ]; then
     # state of one specific context: "context":"NAME" ... "state":"..."
-    echo "$body" | grep -o "\"context\":\"$REQUIRED_CONTEXT\",\"state\":\"[a-z]*\"" \
-      | head -1 | grep -o '"state":"[a-z]*"' | cut -d'"' -f4
+    { echo "$body" | grep -o "\"context\":\"$REQUIRED_CONTEXT\",\"state\":\"[a-z]*\"" \
+      | head -1 | grep -o '"state":"[a-z]*"' | cut -d'"' -f4; } || true
   else
-    echo "$body" | grep -o '"overall":"[a-z]*"' | cut -d'"' -f4
+    { echo "$body" | grep -o '"overall":"[a-z]*"' | cut -d'"' -f4; } || true
   fi
 }
 
