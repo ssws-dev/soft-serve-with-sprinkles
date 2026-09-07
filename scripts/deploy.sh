@@ -17,6 +17,9 @@
 #   scripts/deploy.sh [--incus] [host]            # build + deploy   (default host: code-mesh)
 #   scripts/deploy.sh rollback [--incus] [host]   # revert to the distro binary
 #
+# Env:
+#   KEEP_BACKUPS=N  data-dir backups to retain on the target (default 3, 0 = keep all)
+#
 # SSH mode assumes:   ssh <host> works and the login user has passwordless sudo.
 # Incus mode assumes: run on the Incus host; `incus exec <guest>` reaches it as root.
 set -euo pipefail
@@ -40,6 +43,13 @@ for arg in "$@"; do
 done
 HOST="${HOST:-code-mesh}"
 FLAG=""; [ "$INCUS" = 1 ] && FLAG="--incus "
+# How many data-dir backups to keep on the target. They are written one per
+# deploy and nothing else prunes them, so without a cap they grow forever.
+# 0 keeps all. Validated here so a typo fails before anything is touched.
+KEEP_BACKUPS="${KEEP_BACKUPS:-3}"
+case "$KEEP_BACKUPS" in
+  ""|*[!0-9]*) echo "KEEP_BACKUPS must be a non-negative integer, got: '$KEEP_BACKUPS'" >&2; exit 2 ;;
+esac
 
 # --- transport primitives -----------------------------------------------------
 # ship copies the built binary into the target's /tmp; as_root runs a script as
@@ -110,8 +120,36 @@ systemctl stop soft-serve
 tar czf "/root/soft-serve-backup-$TS.tar.gz" -C /var/lib soft-serve
 echo "   backup: /root/soft-serve-backup-$TS.tar.gz"
 systemctl start soft-serve
+
+# Rotate: keep the newest KEEP, drop the rest. One tarball lands here per
+# deploy and nothing else removes them; by 2026-09-06 code-mesh had 34 of them
+# (4.8G) -- more than Docker and the CI run dirs combined on a 16G root.
+# The names are timestamped and space-free, so `ls -t` ordering is safe.
+#
+# KEEP is re-validated here rather than trusted from the caller: an empty or
+# non-numeric value would make `tail -n +$((KEEP + 1))` expand to `+1`, which
+# selects EVERY backup -- including the one written seconds ago. Refuse instead.
+KEEP="${KEEP_BACKUPS:-3}"
+case "$KEEP" in
+  ""|*[!0-9]*) echo "   rotate: KEEP_BACKUPS='$KEEP' is not a number -- keeping all" ;;
+  0)           echo "   rotate: disabled (KEEP_BACKUPS=0) -- keeping all" ;;
+  *)
+    pruned=0
+    for old in $(ls -1t /root/soft-serve-backup-*.tar.gz 2>/dev/null | tail -n +"$((KEEP + 1))"); do
+      rm -f "$old"
+      echo "   pruned: $old"
+      pruned=$((pruned + 1))
+    done
+    echo "   rotate: kept newest $KEEP, pruned $pruned"
+    # Deleting inside a guest does not hand the blocks back to a thin-provisioned
+    # host volume (ZFS zvol, LVM thin, qcow2) until something discards them.
+    # Best-effort: fstrim is unsupported on some filesystems, and that is fine.
+    if [ "$pruned" -gt 0 ] && fstrim / 2>/dev/null; then echo "   trimmed: /"; fi
+    ;;
+esac
 SCRIPT
-as_root "$CUTOVER"
+as_root "KEEP_BACKUPS=$KEEP_BACKUPS
+$CUTOVER"
 
 echo "==> Verifying"
 read -r -d '' VERIFY <<'SCRIPT' || true
