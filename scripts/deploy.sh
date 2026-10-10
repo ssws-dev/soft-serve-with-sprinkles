@@ -20,6 +20,10 @@
 # Env:
 #   KEEP_BACKUPS=N  data-dir backups to retain on the target (default 3, 0 = keep all)
 #
+# Skins: if scripts/skins/<host>/ exists it is copied to the target's
+# /var/lib/soft-serve/skin/ (logo.svg, favicon.png, ...). Point the instance's
+# config.yaml `skin:` block at those files; see SPRINKLES.md "Skinning".
+#
 # SSH mode assumes:   ssh <host> works and the login user has passwordless sudo.
 # Incus mode assumes: run on the Incus host; `incus exec <guest>` reaches it as root.
 set -euo pipefail
@@ -55,11 +59,12 @@ esac
 # ship copies the built binary into the target's /tmp; as_root runs a script as
 # root on the target (incus exec is already root; ssh escalates with sudo).
 
-ship() { # ship <local-file>  ->  <target>:/tmp/soft-sprinkles
+ship() { # ship <local-file> [remote-path]  ->  <target>:<remote-path> (default /tmp/soft-sprinkles)
+  local dest="${2:-/tmp/soft-sprinkles}"
   if [ "$INCUS" = 1 ]; then
-    incus file push "$1" "$HOST/tmp/soft-sprinkles"
+    incus file push "$1" "$HOST$dest"
   else
-    scp -o BatchMode=yes "$1" "$HOST:/tmp/soft-sprinkles"
+    scp -o BatchMode=yes "$1" "$HOST:$dest"
   fi
 }
 
@@ -102,6 +107,20 @@ echo "==> Shipping to $HOST (via $([ "$INCUS" = 1 ] && echo incus || echo ssh))"
 ship /tmp/soft-sprinkles
 rm -f /tmp/soft-sprinkles
 
+# Per-instance skin: shipped as a tarball next to the binary and unpacked by
+# the cutover script into the data dir, where config.yaml's `skin:` paths
+# resolve. Absent directory = nothing shipped and the instance keeps whatever
+# skin/ it already has.
+SKIN_DIR="$ROOT/scripts/skins/$HOST"
+HAVE_SKIN=0
+if [ -d "$SKIN_DIR" ]; then
+  echo "==> Shipping skin from scripts/skins/$HOST"
+  tar czf /tmp/soft-sprinkles-skin.tgz -C "$SKIN_DIR" .
+  ship /tmp/soft-sprinkles-skin.tgz /tmp/soft-sprinkles-skin.tgz
+  rm -f /tmp/soft-sprinkles-skin.tgz
+  HAVE_SKIN=1
+fi
+
 echo "==> Installing + cutting over on $HOST (backs up the data dir first)"
 # Quoted heredoc: no local expansion — $TS etc. run on the target.
 read -r -d '' CUTOVER <<'SCRIPT' || true
@@ -119,6 +138,15 @@ systemctl daemon-reload
 systemctl stop soft-serve
 tar czf "/root/soft-serve-backup-$TS.tar.gz" -C /var/lib soft-serve
 echo "   backup: /root/soft-serve-backup-$TS.tar.gz"
+if [ "${HAVE_SKIN:-0}" = 1 ] && [ -f /tmp/soft-sprinkles-skin.tgz ]; then
+  # Owner follows the data dir so the service can read the files whoever
+  # it runs as; existing files with the same name are replaced.
+  mkdir -p /var/lib/soft-serve/skin
+  tar xzf /tmp/soft-sprinkles-skin.tgz -C /var/lib/soft-serve/skin
+  chown -R --reference=/var/lib/soft-serve /var/lib/soft-serve/skin
+  rm -f /tmp/soft-sprinkles-skin.tgz
+  echo "   skin:   $(ls -m /var/lib/soft-serve/skin)"
+fi
 systemctl start soft-serve
 
 # Rotate: keep the newest KEEP, drop the rest. One tarball lands here per
@@ -149,6 +177,7 @@ case "$KEEP" in
 esac
 SCRIPT
 as_root "KEEP_BACKUPS=$KEEP_BACKUPS
+HAVE_SKIN=$HAVE_SKIN
 $CUTOVER"
 
 echo "==> Verifying"

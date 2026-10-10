@@ -372,7 +372,25 @@ export const userSchema = z.object({
 })
 export type CurrentUser = z.infer<typeof userSchema>
 
+/** One color mode of a skin: CSS custom property name → hex color. */
+const paletteSchema = z.record(z.string(), z.string())
+
+/**
+ * The per-instance skin (config `skin:`). All fields optional; an empty
+ * object is the stock Soft Serve with Sprinkles look.
+ */
+export const skinSchema = z.object({
+  title: z.string().optional(),
+  logo: z.string().optional(),
+  favicon: z.string().optional(),
+  light: paletteSchema.optional(),
+  dark: paletteSchema.optional(),
+})
+export type Skin = z.infer<typeof skinSchema>
+
 export const instanceMetaSchema = z.object({
   name: z.string(),
+  // Optional so a pre-skin server (or a hand-written mock) still parses.
+  skin: skinSchema.optional(),
 })
 export type InstanceMeta = z.infer<typeof instanceMetaSchema>

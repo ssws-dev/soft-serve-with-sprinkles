@@ -2,8 +2,9 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="/sprinkles.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <!--skin-->
+    <link rel="icon" type="image/svg+xml" href="/sprinkles.svg" />
     <meta
       name="description"
       content="A friendlier Git server — TUI over SSH, web over HTTP, one binary."
@@ -19,6 +20,24 @@
             : matchMedia('(prefers-color-scheme: dark)').matches
               ? 'dark'
               : 'light'
+      } catch (e) {}
+      // Wear the instance skin before first paint, too. The server swaps the
+      // skin comment marker above for a window.__SKIN__ script when one is
+      // set (see pkg/webui); the React app takes over from src/lib/skin.ts.
+      try {
+        var s = window.__SKIN__
+        if (s) {
+          var pal = s[document.documentElement.dataset.theme]
+          for (var k in pal) document.documentElement.style.setProperty(k, pal[k])
+          if (s.title) document.title = s.title
+          if (s.favicon) {
+            var icon = document.querySelector('link[rel="icon"]')
+            if (icon) {
+              icon.href = s.favicon
+              icon.removeAttribute('type')
+            }
+          }
+        }
       } catch (e) {}
     </script>
   </head>

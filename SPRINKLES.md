@@ -263,6 +263,59 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
   preference, syntax highlighting switches themes with it) and a **per-instance name chip** in the
   header (`GET /api/v1/meta` serves the config's `name:`; set it per server to tell a public forge
   from an internal one at a glance — it lands in the tab title too).
+- [x] **Phase 13** — **lite skinning**: one binary, many looks. A `skin:` block in `config.yaml`
+  (or `SOFT_SERVE_SKIN_*`) sets a wordmark, a logo/favicon from the data dir, and five accent
+  colors per color mode; see [Skinning](#skinning) below.
+
+---
+
+## Skinning
+
+Every instance can wear its own look without a rebuild. Add a `skin:` block to the instance's
+`config.yaml` (every key optional; leave the block out for the stock dessert palette):
+
+```yaml
+skin:
+  title: "Middlefork Code"      # wordmark in the header + browser tab
+  logo: "skin/logo.svg"         # relative to the data dir; must stay inside it
+  favicon: "skin/favicon.png"   # optional, falls back to the logo
+  light:
+    accent: "#e0457b"           # links, active tab, name chip   (raspberry)
+    surface: "#fff8ee"          # page background                (cream)
+    surface_alt: "#fdeccf"      # panels, hover fills            (vanilla)
+    ok: "#88c057"               # success / additions            (pistachio)
+    info: "#4f9ddb"             # branches, info badges          (blueberry)
+  dark:
+    accent: "#f0679b"
+    surface: "#171210"
+    surface_alt: "#271d12"
+    ok: "#9ed36e"
+    info: "#6fb3e8"
+```
+
+The same keys work as environment variables (`SOFT_SERVE_SKIN_TITLE`, `SOFT_SERVE_SKIN_LOGO`,
+`SOFT_SERVE_SKIN_LIGHT_ACCENT`, `SOFT_SERVE_SKIN_DARK_SURFACE_ALT`, …), so a systemd
+`EnvironmentFile` or a container `-e` flag is enough.
+
+How it fits together:
+
+- **Config** (`pkg/config`): colors must be `#rgb`/`#rrggbb` and image paths must resolve inside
+  the data dir with an `svg`/`png`/`webp`/`ico`/`jpg` extension. Anything else refuses to start,
+  naming the key (`skin.dark.accent: invalid color "red"`).
+- **Server** (`pkg/web/skin.go`): the logo and favicon are served at the fixed paths `/skin/logo`
+  and `/skin/favicon`, registered ahead of the git routes so a repo named `skin` can't shadow
+  them. The URL never chooses the file; the validated config does. `GET /api/v1/meta` gains a
+  `skin` object: title, those URLs, and the palette keyed by the CSS variable each color feeds.
+- **Page** (`pkg/webui`): the same object is inlined into `index.html` as `window.__SKIN__`
+  (replacing the `<!--skin-->` marker), so the pre-paint script applies the palette before the
+  first frame — no flash of raspberry on a blue instance. `src/lib/skin.ts` re-applies it when the
+  mode toggles, and `Layout.tsx` swaps the wordmark and logo. Everything else keeps using
+  `bg-cream` / `text-raspberry`; only what those resolve to changes.
+- **Deploy** (`scripts/deploy.sh`): drop files in `scripts/skins/<host>/` and they land in that
+  instance's `/var/lib/soft-serve/skin/` on the next deploy.
+
+Out of scope on purpose: syntax-highlighting themes, fonts, user-selectable themes, per-repo
+branding, and the SSH TUI (which keeps the stock look).
 
 ---
 

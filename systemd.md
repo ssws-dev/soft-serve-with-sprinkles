@@ -39,6 +39,13 @@ We will also create a `/etc/soft-serve.conf` file for any extra server settings 
 #SOFT_SERVE_SSH_LISTEN_ADDR=:23231
 #SOFT_SERVE_SSH_KEY_PATH=ssh/soft_serve_host_ed25519
 #SOFT_SERVE_INITIAL_ADMIN_KEYS='ssh-ed25519 AAAAC3NzaC1lZDI1...'
+#
+# Per-instance look of the web UI (see SPRINKLES.md "Skinning"). Image paths
+# are relative to the data path and must stay inside it.
+#SOFT_SERVE_SKIN_TITLE='Middlefork Code'
+#SOFT_SERVE_SKIN_LOGO=skin/logo.svg
+#SOFT_SERVE_SKIN_LIGHT_ACCENT='#2563eb'
+#SOFT_SERVE_SKIN_DARK_ACCENT='#60a5fa'
 ```
 
 > **Note** Soft Serve stores its server configuration and settings in

@@ -22,6 +22,10 @@ func NewRouter(ctx context.Context) http.Handler {
 	// paths are never shadowed by the SPA matcher or the greedy git routes.
 	APIController(ctx, router)
 
+	// Per-instance logo/favicon at fixed paths. Registered before the web
+	// UI and Git so they are never read as a repository named "skin".
+	SkinController(ctx, router)
+
 	// Web UI routes (embedded SPA). Registered before Git so it can claim
 	// browser and asset requests; all git protocol traffic falls through.
 	// See pkg/webui.IsUIRequest.

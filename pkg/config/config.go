@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -155,6 +156,49 @@ type StatusesConfig struct {
 	MirrorCINotes bool `env:"MIRROR_CI_NOTES" yaml:"mirror_ci_notes"`
 }
 
+// SkinPalette is one color mode (light or dark) of a skin. Every value is a
+// CSS hex color ("#rgb" or "#rrggbb"); an empty value keeps the default.
+type SkinPalette struct {
+	// Accent is the brand color: links, the active tab, the name chip.
+	Accent string `env:"ACCENT" yaml:"accent"`
+
+	// Surface is the page background.
+	Surface string `env:"SURFACE" yaml:"surface"`
+
+	// SurfaceAlt is the warm fill used for panels and hover states.
+	SurfaceAlt string `env:"SURFACE_ALT" yaml:"surface_alt"`
+
+	// OK is the success color (passing CI, additions in diffs).
+	OK string `env:"OK" yaml:"ok"`
+
+	// Info is the secondary accent (branches, informational badges).
+	Info string `env:"INFO" yaml:"info"`
+}
+
+// SkinConfig is the per-instance look of the web UI: a wordmark, a logo, and
+// accent colors for light and dark mode. Every field is optional; the zero
+// value is the stock "Soft Serve with Sprinkles" dessert palette.
+type SkinConfig struct {
+	// Title replaces the "Soft Serve with Sprinkles" wordmark in the header
+	// and the browser tab.
+	Title string `env:"TITLE" yaml:"title"`
+
+	// Logo is the path to an image file (svg, png, webp, ico, jpg) served as
+	// the header logo. Relative paths resolve inside the data directory, and
+	// the file must live inside it.
+	Logo string `env:"LOGO" yaml:"logo"`
+
+	// Favicon is the path to the browser-tab icon, same rules as Logo. When
+	// empty the logo is used.
+	Favicon string `env:"FAVICON" yaml:"favicon"`
+
+	// Light is the palette for light mode.
+	Light SkinPalette `envPrefix:"LIGHT_" yaml:"light"`
+
+	// Dark is the palette for dark mode.
+	Dark SkinPalette `envPrefix:"DARK_" yaml:"dark"`
+}
+
 // Config is the configuration for Soft Serve.
 type Config struct {
 	// Name is the name of the server.
@@ -189,6 +233,9 @@ type Config struct {
 
 	// Statuses is the configuration for commit statuses.
 	Statuses StatusesConfig `envPrefix:"STATUSES_" yaml:"statuses"`
+
+	// Skin is the per-instance look of the web UI.
+	Skin SkinConfig `envPrefix:"SKIN_" yaml:"skin"`
 
 	// InitialAdminKeys is a list of public keys that will be added to the list of admins.
 	InitialAdminKeys []string `env:"INITIAL_ADMIN_KEYS" envSeparator:"\n" yaml:"initial_admin_keys"`
@@ -498,6 +545,10 @@ func (c *Config) Validate() error {
 		c.DB.DataSource = filepath.Join(c.DataPath, c.DB.DataSource)
 	}
 
+	if err := c.validateSkin(); err != nil {
+		return err
+	}
+
 	// Validate keys
 	pks := make([]string, 0)
 	for _, key := range parseAuthKeys(c.InitialAdminKeys) {
@@ -510,6 +561,76 @@ func (c *Config) Validate() error {
 	c.HTTP.CORS.AllowedOrigins = append([]string{c.HTTP.PublicURL}, c.HTTP.CORS.AllowedOrigins...)
 
 	return nil
+}
+
+// skinColorRe matches the CSS hex colors a skin palette accepts.
+var skinColorRe = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
+
+// SkinImageTypes maps the file extensions a skin logo/favicon may have to the
+// Content-Type they are served with. Anything else is refused at config time
+// so the HTTP handler never has to sniff.
+var SkinImageTypes = map[string]string{
+	".svg":  "image/svg+xml",
+	".png":  "image/png",
+	".webp": "image/webp",
+	".ico":  "image/x-icon",
+	".jpg":  "image/jpeg",
+	".jpeg": "image/jpeg",
+}
+
+// validateSkin checks the skin colors and resolves the logo/favicon paths to
+// absolute paths inside the data directory. It runs after DataPath has been
+// made absolute and is idempotent, since Validate runs once per config source.
+func (c *Config) validateSkin() error {
+	for _, mode := range []struct {
+		name string
+		pal  *SkinPalette
+	}{{"light", &c.Skin.Light}, {"dark", &c.Skin.Dark}} {
+		for _, f := range []struct {
+			key string
+			val string
+		}{
+			{"accent", mode.pal.Accent},
+			{"surface", mode.pal.Surface},
+			{"surface_alt", mode.pal.SurfaceAlt},
+			{"ok", mode.pal.OK},
+			{"info", mode.pal.Info},
+		} {
+			if f.val != "" && !skinColorRe.MatchString(f.val) {
+				return fmt.Errorf("skin.%s.%s: invalid color %q (want #rgb or #rrggbb)", mode.name, f.key, f.val)
+			}
+		}
+	}
+
+	var err error
+	if c.Skin.Logo, err = c.resolveSkinFile("logo", c.Skin.Logo); err != nil {
+		return err
+	}
+	if c.Skin.Favicon, err = c.resolveSkinFile("favicon", c.Skin.Favicon); err != nil {
+		return err
+	}
+	return nil
+}
+
+// resolveSkinFile turns a skin image path into an absolute path and refuses
+// anything that escapes the data directory or has an unsupported extension.
+func (c *Config) resolveSkinFile(key, p string) (string, error) {
+	if p == "" {
+		return "", nil
+	}
+	abs := p
+	if !filepath.IsAbs(abs) {
+		abs = filepath.Join(c.DataPath, abs)
+	}
+	abs = filepath.Clean(abs)
+	rel, err := filepath.Rel(c.DataPath, abs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+		return "", fmt.Errorf("skin.%s: %q is outside the data directory %s", key, p, c.DataPath)
+	}
+	if _, ok := SkinImageTypes[strings.ToLower(filepath.Ext(abs))]; !ok {
+		return "", fmt.Errorf("skin.%s: %q must be an svg, png, webp, ico, or jpg file", key, p)
+	}
+	return abs, nil
 }
 
 // parseAuthKeys parses authorized keys from either file paths or string authorized_keys.

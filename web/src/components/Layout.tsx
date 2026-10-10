@@ -3,6 +3,7 @@ import type { ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useAuth } from '../lib/auth'
 import { useInstanceMeta } from '../lib/queries'
+import { DEFAULT_LOGO, DEFAULT_TITLE, useSkin } from '../lib/skin'
 import { useTheme } from '../lib/theme'
 import SignIn from './SignIn'
 
@@ -15,14 +16,19 @@ export default function Layout({ children }: { children: ReactNode }) {
   const { theme, toggle } = useTheme()
   const [showSignIn, setShowSignIn] = useState(false)
   const meta = useInstanceMeta()
+  const skin = useSkin()
+  // A skinned instance has its own wordmark and logo (config `skin:`);
+  // otherwise it's the stock two-tone "Soft Serve with Sprinkles".
+  const title = skin?.title || DEFAULT_TITLE
+  const logo = skin?.logo || DEFAULT_LOGO
   const instanceName =
-    meta.data && meta.data.name !== DEFAULT_INSTANCE_NAME ? meta.data.name : undefined
+    meta.data && meta.data.name !== DEFAULT_INSTANCE_NAME && meta.data.name !== title
+      ? meta.data.name
+      : undefined
 
   useEffect(() => {
-    document.title = instanceName
-      ? `${instanceName} · Soft Serve with Sprinkles`
-      : 'Soft Serve with Sprinkles'
-  }, [instanceName])
+    document.title = instanceName ? `${instanceName} · ${title}` : title
+  }, [instanceName, title])
 
   return (
     <div className="min-h-full bg-cream text-neutral-800">
@@ -30,9 +36,15 @@ export default function Layout({ children }: { children: ReactNode }) {
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
           <div className="flex items-center gap-2.5">
             <Link to="/" className="flex items-center gap-2.5">
-              <img src="/sprinkles.svg" alt="" className="h-7 w-7" />
+              <img src={logo} alt="" className="h-7 w-7 object-contain" />
               <span className="font-semibold tracking-tight">
-                Soft Serve <span className="text-raspberry">with Sprinkles</span>
+                {skin?.title ? (
+                  skin.title
+                ) : (
+                  <>
+                    Soft Serve <span className="text-raspberry">with Sprinkles</span>
+                  </>
+                )}
               </span>
             </Link>
             {instanceName && (

@@ -1,0 +1,65 @@
+import { skinSchema } from './schemas'
+import type { Skin } from './schemas'
+import { useInstanceMeta } from './queries'
+
+// Per-instance skin: the wordmark, logo, favicon, and palette the server
+// configures under `skin:`. In production the server inlines it into
+// index.html as window.__SKIN__ so the first paint already wears it (the
+// pre-paint script there applies the palette); the React side re-applies it
+// here when the color mode toggles. The Vite dev server has no inline skin,
+// so we fall back to GET /api/v1/meta, which carries the same object.
+
+declare global {
+  interface Window {
+    __SKIN__?: unknown
+  }
+}
+
+export const DEFAULT_TITLE = 'Soft Serve with Sprinkles'
+export const DEFAULT_LOGO = '/sprinkles.svg'
+
+/** The palette tokens index.css declares; the only variables a skin may set. */
+export const SKIN_VARS = [
+  '--color-cream',
+  '--color-vanilla',
+  '--color-raspberry',
+  '--color-pistachio',
+  '--color-blueberry',
+] as const
+
+let inlineCache: Skin | null | undefined
+
+/** inlineSkin returns the server-inlined skin, or null when there is none. */
+export function inlineSkin(): Skin | null {
+  if (inlineCache !== undefined) return inlineCache
+  const parsed = skinSchema.safeParse(typeof window === 'undefined' ? undefined : window.__SKIN__)
+  inlineCache = parsed.success ? parsed.data : null
+  return inlineCache
+}
+
+/** Test hook: forget the cached inline skin so a new window.__SKIN__ is read. */
+export function resetInlineSkin() {
+  inlineCache = undefined
+}
+
+/**
+ * applyPalette sets the skin's variables for the given mode on <html>, and
+ * clears any the skin does not set so toggling modes never leaves a stale
+ * value behind. Inline styles beat both the @theme defaults and the
+ * [data-theme='dark'] overrides in index.css, which is the whole trick.
+ */
+export function applyPalette(skin: Skin | null | undefined, mode: 'light' | 'dark') {
+  const style = document.documentElement.style
+  const pal = skin?.[mode] ?? {}
+  for (const v of SKIN_VARS) {
+    const value = pal[v]
+    if (value) style.setProperty(v, value)
+    else style.removeProperty(v)
+  }
+}
+
+/** useSkin returns the active skin: the inlined one, else the one from /meta. */
+export function useSkin(): Skin | null {
+  const meta = useInstanceMeta()
+  return inlineSkin() ?? meta.data?.skin ?? null
+}

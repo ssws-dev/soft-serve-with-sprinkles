@@ -33,9 +33,10 @@ dev: ## Print how to run the backend + Vite dev server
 	@echo "  1) go run ./cmd/soft serve"
 	@echo "  2) pnpm --dir $(WEB_DIR) dev      # :5173, proxies /api -> :23232"
 
-test: ## Run Go tests + frontend type-check
+test: ## Run Go tests + frontend type-check and unit tests
 	go test ./...
 	pnpm --dir $(WEB_DIR) exec tsc -b
+	pnpm --dir $(WEB_DIR) test
 
 clean: ## Remove build artifacts (keeps dist/.gitkeep)
 	rm -f $(BINARY)

@@ -155,6 +155,26 @@ statuses:
   # (refs/notes/devtools/ci) inside the repository.
   mirror_ci_notes: {{ .Statuses.MirrorCINotes }}
 
+# Web UI skin. Every key is optional; leave the block out for the stock look.
+# Image paths are relative to the data directory and must stay inside it.
+# Colors are CSS hex ("#rgb" or "#rrggbb"). Unset colors keep their defaults.
+#skin:
+#  title: "{{ .Skin.Title }}"
+#  logo: "skin/logo.svg"
+#  favicon: "skin/favicon.svg"
+#  light:
+#    accent: "#e0457b"
+#    surface: "#fff8ee"
+#    surface_alt: "#fdeccf"
+#    ok: "#88c057"
+#    info: "#4f9ddb"
+#  dark:
+#    accent: "#f0679b"
+#    surface: "#171210"
+#    surface_alt: "#271d12"
+#    ok: "#9ed36e"
+#    info: "#6fb3e8"
+
 # Additional admin keys.
 #initial_admin_keys:
 #  - "ssh-rsa AAAAB3NzaC1yc2..."

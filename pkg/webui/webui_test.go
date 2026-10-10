@@ -62,7 +62,7 @@ func TestIsUIRequest_Navigations(t *testing.T) {
 // embedded: both the placeholder and the built index.html are HTML served at /.
 func TestHandler_ServesHome(t *testing.T) {
 	rec := httptest.NewRecorder()
-	Handler().ServeHTTP(rec, req(http.MethodGet, "/", "text/html"))
+	Handler(nil).ServeHTTP(rec, req(http.MethodGet, "/", "text/html"))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -72,5 +72,57 @@ func TestHandler_ServesHome(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), "Sprinkles") {
 		t.Fatalf("home page body missing expected content")
+	}
+}
+
+func TestInjectSkin(t *testing.T) {
+	html := []byte("<!doctype html><html><head><meta charset=\"UTF-8\" /><!--skin--><script>var t</script></head><body></body></html>")
+
+	// An empty skin leaves the page byte-for-byte alone, marker included.
+	for _, s := range []*Skin{nil, {}, {Light: map[string]string{}}} {
+		if got := injectSkin(html, s); string(got) != string(html) {
+			t.Errorf("empty skin %+v changed the page: %s", s, got)
+		}
+	}
+
+	skin := &Skin{
+		Title: "A </script><b>",
+		Logo:  "/skin/logo",
+		Light: map[string]string{"--color-raspberry": "#123456"},
+	}
+	got := string(injectSkin(html, skin))
+	if strings.Contains(got, skinMarker) {
+		t.Errorf("marker not replaced: %s", got)
+	}
+	// The skin script must land before the theme script so the theme script
+	// can read it, and the title must be escaped so it cannot end the script.
+	i := strings.Index(got, "window.__SKIN__=")
+	j := strings.Index(got, "<script>var t</script>")
+	if i < 0 || j < 0 || i > j {
+		t.Fatalf("skin script missing or after the theme script: %s", got)
+	}
+	if strings.Contains(got, "A </script><b>") {
+		t.Errorf("title not escaped: %s", got)
+	}
+	if !strings.Contains(got, `"--color-raspberry":"#123456"`) || !strings.Contains(got, `"logo":"/skin/logo"`) {
+		t.Errorf("skin fields missing: %s", got)
+	}
+
+	// Without a marker the script goes right after <head>.
+	noMarker := []byte("<html><head><script>var t</script></head></html>")
+	got = string(injectSkin(noMarker, skin))
+	if !strings.HasPrefix(got, "<html><head><script>window.__SKIN__=") {
+		t.Errorf("fallback placement wrong: %s", got)
+	}
+}
+
+func TestSkinIsZero(t *testing.T) {
+	if !(&Skin{}).IsZero() || !(*Skin)(nil).IsZero() {
+		t.Error("empty skin should be zero")
+	}
+	for _, s := range []*Skin{{Title: "x"}, {Logo: "/l"}, {Favicon: "/f"}, {Light: map[string]string{"a": "b"}}, {Dark: map[string]string{"a": "b"}}} {
+		if s.IsZero() {
+			t.Errorf("%+v should not be zero", s)
+		}
 	}
 }

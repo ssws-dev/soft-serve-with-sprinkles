@@ -1,11 +1,13 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
+import { applyPalette, useSkin } from './skin'
 
 // Light/dark theme state. The palette itself lives in index.css as CSS
 // variable overrides on [data-theme='dark']; this context only tracks which
 // mode is active (for the toggle and for JS consumers like the syntax
 // highlighter). index.html sets data-theme before first paint so there is no
-// flash; we read that back as the initial state.
+// flash; we read that back as the initial state. A per-instance skin (see
+// lib/skin.ts) overrides the palette tokens per mode on top of that.
 
 type Theme = 'light' | 'dark'
 
@@ -28,10 +30,12 @@ const ThemeContext = createContext<{ theme: Theme; toggle: () => void }>({
 
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setTheme] = useState<Theme>(initialTheme)
+  const skin = useSkin()
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme
-  }, [theme])
+    applyPalette(skin, theme)
+  }, [theme, skin])
 
   const toggle = () =>
     setTheme((t) => {

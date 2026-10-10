@@ -7,7 +7,9 @@
 package webui
 
 import (
+	"bytes"
 	"embed"
+	"encoding/json"
 	"io/fs"
 	"net/http"
 	"path"
@@ -33,12 +35,63 @@ var indexHTML = func() []byte {
 	return b
 }()
 
+// Skin is the per-instance look the server hands the SPA: a wordmark, logo
+// and favicon URLs, and the CSS custom properties to set for each color mode.
+// It is serialized into index.html as window.__SKIN__ so the first paint
+// already wears it, and also returned by GET /api/v1/meta for the dev server
+// (which serves its own index.html) and for anything else that wants it.
+//
+// Light and Dark are keyed by CSS variable name (e.g. "--color-raspberry"),
+// so the page applies them without knowing what each one means.
+type Skin struct {
+	Title   string            `json:"title,omitempty"`
+	Logo    string            `json:"logo,omitempty"`
+	Favicon string            `json:"favicon,omitempty"`
+	Light   map[string]string `json:"light,omitempty"`
+	Dark    map[string]string `json:"dark,omitempty"`
+}
+
+// IsZero reports whether the skin changes nothing from the stock look.
+func (s *Skin) IsZero() bool {
+	return s == nil || (s.Title == "" && s.Logo == "" && s.Favicon == "" && len(s.Light) == 0 && len(s.Dark) == 0)
+}
+
+// skinMarker is where index.html wants the skin script: early in <head>, so
+// the pre-paint theme script that follows can read window.__SKIN__.
+const skinMarker = "<!--skin-->"
+
+// injectSkin returns index.html with the skin inlined as window.__SKIN__, or
+// unchanged when the skin is empty. json.Marshal escapes <, > and & so the
+// payload can never close the <script> element early.
+func injectSkin(html []byte, skin *Skin) []byte {
+	if skin.IsZero() {
+		return html
+	}
+	js, err := json.Marshal(skin)
+	if err != nil {
+		return html
+	}
+	tag := []byte("<script>window.__SKIN__=" + string(js) + "</script>")
+	if bytes.Contains(html, []byte(skinMarker)) {
+		return bytes.Replace(html, []byte(skinMarker), tag, 1)
+	}
+	// Older builds without the marker: right after <head> still runs before
+	// the theme script.
+	if i := bytes.Index(html, []byte("<head>")); i >= 0 {
+		i += len("<head>")
+		return append(append(append([]byte{}, html[:i]...), tag...), html[i:]...)
+	}
+	return html
+}
+
 // Handler serves the embedded SPA: real files (JS/CSS/images) are served from
 // the build, and any other navigable path falls back to index.html so client-
 // side routing and deep links work. When no build is embedded it serves a
-// placeholder explaining how to build the UI.
-func Handler() http.Handler {
+// placeholder explaining how to build the UI. A non-nil skin is inlined into
+// index.html; see Skin.
+func Handler(skin *Skin) http.Handler {
 	fileServer := http.FileServer(http.FS(ui))
+	page := injectSkin(indexHTML, skin)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := cleanPath(r.URL.Path)
 
@@ -52,7 +105,7 @@ func Handler() http.Handler {
 			return
 		}
 
-		if len(indexHTML) == 0 {
+		if len(page) == 0 {
 			servePlaceholder(w)
 			return
 		}
@@ -60,7 +113,7 @@ func Handler() http.Handler {
 		// SPA fallback: hand the route to the client-side router.
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		w.Header().Set("Cache-Control", "no-cache")
-		_, _ = w.Write(indexHTML)
+		_, _ = w.Write(page)
 	})
 }
 

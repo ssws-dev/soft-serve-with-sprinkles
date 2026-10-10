@@ -44,6 +44,33 @@ services:
     restart: unless-stopped
 ```
 
+## Skinning an instance
+
+Each container can wear its own logo, wordmark, and colors. Put the image files
+in the mounted data directory and point the `skin:` block of its `config.yaml`
+at them (paths are relative to `/soft-serve` and must stay inside it):
+
+```yaml
+skin:
+  title: "Middlefork Code"
+  logo: "skin/logo.svg"
+  light: { accent: "#2563eb" }
+  dark: { accent: "#60a5fa" }
+```
+
+Or pass the same settings as environment variables, which is handy when several
+containers share one image:
+
+```yaml
+    environment:
+      SOFT_SERVE_SKIN_TITLE: "Middlefork Code"
+      SOFT_SERVE_SKIN_LOGO: "skin/logo.svg"
+      SOFT_SERVE_SKIN_LIGHT_ACCENT: "#2563eb"
+      SOFT_SERVE_SKIN_DARK_ACCENT: "#60a5fa"
+```
+
+The full key list is in SPRINKLES.md under "Skinning".
+
 [docker]: https://hub.docker.com/r/charmcli/soft-serve
 [ghcr]: https://github.com/charmbracelet/soft-serve/pkgs/container/soft-serve
 

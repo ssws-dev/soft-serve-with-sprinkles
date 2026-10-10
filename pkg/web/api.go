@@ -100,10 +100,16 @@ func apiNotFound(w http.ResponseWriter, _ *http.Request) {
 
 // apiMeta reports instance-level facts the web UI renders in its chrome —
 // the server name from the config, so different instances can be told apart
-// at a glance (e.g. a public forge vs an internal one).
+// at a glance (e.g. a public forge vs an internal one), and the skin (title,
+// logo/favicon URLs, light/dark palette) the SPA wears. The production page
+// gets the same skin inlined into index.html; this endpoint is what the Vite
+// dev server and API clients see.
 func apiMeta(w http.ResponseWriter, r *http.Request) {
 	cfg := config.FromContext(r.Context())
-	apiJSON(w, http.StatusOK, map[string]string{"name": cfg.Name})
+	apiJSON(w, http.StatusOK, map[string]any{
+		"name": cfg.Name,
+		"skin": skinFromConfig(cfg),
+	})
 }
 
 // authedUser returns the user authenticated by the request's access token
