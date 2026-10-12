@@ -36,13 +36,16 @@ func NewRouter(ctx context.Context) http.Handler {
 
 	router.PathPrefix("/").HandlerFunc(renderNotFound)
 
+	cfg := config.FromContext(ctx)
+
+	// Tenant resolution runs before routing so every handler above can ask
+	// which white-labeled host (if any) the request arrived on.
+	h := NewTenantHandler(cfg)(router)
+	h = NewLoggingMiddleware(h, logger)
 	// Context handler
 	// Adds context to the request
-	h := NewLoggingMiddleware(router, logger)
 	h = NewContextHandler(ctx)(h)
 	h = handlers.RecoveryHandler()(h)
-
-	cfg := config.FromContext(ctx)
 
 	h = handlers.CORS(handlers.AllowedHeaders(cfg.HTTP.CORS.AllowedHeaders),
 		handlers.AllowedOrigins(cfg.HTTP.CORS.AllowedOrigins),

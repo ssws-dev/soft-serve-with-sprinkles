@@ -24,32 +24,46 @@ const (
 
 // SkinController serves the per-instance logo and favicon. It must be
 // registered before the web UI and git controllers so these fixed paths are
-// never mistaken for a repository named "skin".
-func SkinController(ctx context.Context, r *mux.Router) {
-	cfg := config.FromContext(ctx)
-	r.HandleFunc(skinLogoPath, skinFileHandler(cfg.Skin.Logo)).Methods(http.MethodGet, http.MethodHead)
+// never mistaken for a repository named "skin". On a tenant host the
+// tenant's files are served instead of the instance's.
+func SkinController(_ context.Context, r *mux.Router) {
+	r.HandleFunc(skinLogoPath, skinFileHandler(func(r *http.Request) string {
+		return requestSkinConfig(r).Logo
+	})).Methods(http.MethodGet, http.MethodHead)
 	// A missing favicon falls back to the logo so one file is enough.
-	favicon := cfg.Skin.Favicon
-	if favicon == "" {
-		favicon = cfg.Skin.Logo
-	}
-	r.HandleFunc(skinFaviconPath, skinFileHandler(favicon)).Methods(http.MethodGet, http.MethodHead)
+	r.HandleFunc(skinFaviconPath, skinFileHandler(func(r *http.Request) string {
+		sc := requestSkinConfig(r)
+		if sc.Favicon != "" {
+			return sc.Favicon
+		}
+		return sc.Logo
+	})).Methods(http.MethodGet, http.MethodHead)
 }
 
-// skinFromConfig translates the config's skin into what the SPA consumes:
-// URLs instead of file paths, and palettes keyed by the CSS custom property
-// each color feeds. The variable names are the ones index.css declares under
-// @theme; the dark block there is overridden the same way for dark mode.
+// skinFromConfig is the instance's own skin; see skinOf.
 func skinFromConfig(cfg *config.Config) *webui.Skin {
-	s := &webui.Skin{Title: cfg.Skin.Title}
-	if cfg.Skin.Logo != "" {
+	return skinOf(cfg.Skin)
+}
+
+// requestSkin is the skin for this request: the tenant's or the instance's.
+func requestSkin(r *http.Request) *webui.Skin {
+	return skinOf(requestSkinConfig(r))
+}
+
+// skinOf translates a config skin block into what the SPA consumes: URLs
+// instead of file paths, and palettes keyed by the CSS custom property each
+// color feeds. The variable names are the ones index.css declares under
+// @theme; the dark block there is overridden the same way for dark mode.
+func skinOf(sc config.SkinConfig) *webui.Skin {
+	s := &webui.Skin{Title: sc.Title}
+	if sc.Logo != "" {
 		s.Logo = skinLogoPath
 	}
-	if cfg.Skin.Favicon != "" || cfg.Skin.Logo != "" {
+	if sc.Favicon != "" || sc.Logo != "" {
 		s.Favicon = skinFaviconPath
 	}
-	s.Light = paletteVars(cfg.Skin.Light)
-	s.Dark = paletteVars(cfg.Skin.Dark)
+	s.Light = paletteVars(sc.Light)
+	s.Dark = paletteVars(sc.Dark)
 	return s
 }
 
@@ -75,11 +89,13 @@ func paletteVars(p config.SkinPalette) map[string]string {
 	return vars
 }
 
-// skinFileHandler serves one configured image file. An empty path means the
-// instance has no such image, which is a 404. The Content-Type comes from the
-// extension allowlist the config enforced, never from sniffing the bytes.
-func skinFileHandler(path string) http.HandlerFunc {
+// skinFileHandler serves one configured image file, chosen per request by
+// pathFor (the tenant's or the instance's). An empty path means there is no
+// such image, which is a 404. The Content-Type comes from the extension
+// allowlist the config enforced, never from sniffing the bytes.
+func skinFileHandler(pathFor func(*http.Request) string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		path := pathFor(r)
 		if path == "" {
 			renderNotFound(w, r)
 			return

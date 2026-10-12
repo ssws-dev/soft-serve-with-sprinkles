@@ -126,3 +126,43 @@ func TestSkinIsZero(t *testing.T) {
 		}
 	}
 }
+
+// TestHandler_SkinPerRequest checks that the page handler asks the resolver
+// per request and serves a differently skinned index.html per answer. It
+// needs a real embedded build to see the injection, so it skips without one.
+func TestHandler_SkinPerRequest(t *testing.T) {
+	if len(indexHTML) == 0 {
+		t.Skip("no frontend build embedded")
+	}
+	a := &Skin{Title: "Tenant A"}
+	b := &Skin{Title: "Tenant B"}
+	h := Handler(func(r *http.Request) *Skin {
+		switch r.Host {
+		case "a.test":
+			return a
+		case "b.test":
+			return b
+		}
+		return nil
+	})
+	body := func(host string) string {
+		r := req(http.MethodGet, "/", "text/html")
+		r.Host = host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, r)
+		return rec.Body.String()
+	}
+	if got := body("a.test"); !strings.Contains(got, `"title":"Tenant A"`) || strings.Contains(got, "Tenant B") {
+		t.Errorf("a.test page wrong: %.200s", got)
+	}
+	if got := body("b.test"); !strings.Contains(got, `"title":"Tenant B"`) || strings.Contains(got, "Tenant A") {
+		t.Errorf("b.test page wrong: %.200s", got)
+	}
+	if got := body("bare.test"); strings.Contains(got, "window.__SKIN__=") {
+		t.Errorf("bare page should carry no skin: %.200s", got)
+	}
+	// Second request for the same tenant hits the cache and is identical.
+	if body("a.test") != body("a.test") {
+		t.Error("cached page differs between requests")
+	}
+}

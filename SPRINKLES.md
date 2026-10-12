@@ -266,6 +266,9 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
 - [x] **Phase 13** — **lite skinning**: one binary, many looks. A `skin:` block in `config.yaml`
   (or `SOFT_SERVE_SKIN_*`) sets a wordmark, a logo/favicon from the data dir, and five accent
   colors per color mode; see [Skinning](#skinning) below.
+- [x] **Phase 14** — **white-label lite**: one instance, several hostnames. A `tenants:` list maps
+  a host to a repo-name prefix and a skin; that host wears the skin and sees only its prefix. URLs
+  keep the prefix. See [Tenants](#tenants-white-label-lite) below.
 
 ---
 
@@ -316,6 +319,55 @@ How it fits together:
 
 Out of scope on purpose: syntax-highlighting themes, fonts, user-selectable themes, per-repo
 branding, and the SSH TUI (which keeps the stock look).
+
+### Tenants (white-label lite)
+
+Several projects can share one instance and still each get "their" forge: a `tenants:` list in
+`config.yaml` (YAML only; there is no environment form for a list) binds hostnames to a
+repository-name prefix and a skin:
+
+```yaml
+tenants:
+  - hosts: ["code.example.com"]   # Host header, case-insensitive, port ignored
+    prefix: "example/"            # this host sees repos named example/*
+    skin:                         # same keys and rules as the top-level skin:
+      title: "Example Code"
+      logo: "skin/example/logo.svg"
+      light: { accent: "#2563eb" }
+      dark: { accent: "#60a5fa" }
+```
+
+What a request on `code.example.com` gets:
+
+- **Its skin**, inlined into `index.html` before first paint and returned by `GET /api/v1/meta`,
+  whose `skin` is the tenant's and which gains `tenant: {host, prefix}`. `/skin/logo` and
+  `/skin/favicon` serve the tenant's files. A tenant without a `skin:` block gets the stock look,
+  not the instance's skin.
+- **Only its repositories.** `GET /api/v1/repos` is filtered to the prefix, and every repo-scoped
+  path — the JSON API, git smart HTTP (clone/push), LFS, `?go-get=1` — answers **404** for a repo
+  outside it, public or not. `other/bar` simply does not exist on that host.
+- **The same URLs.** This is the lite version: names and links keep the prefix
+  (`code.example.com/r/example/foo`, clone `https://code.example.com/example/foo.git`). The web
+  home page roots its folder view at the prefix so there is no lonely `example/` folder to click
+  through. Prefix-less URLs and per-tenant `http.public_url` (go-get import root, LFS hrefs, JWT
+  issuer) are a possible follow-up, not part of this.
+
+What it does **not** change — a tenant is a presentation boundary, not a security boundary:
+
+- Users, SSH keys, admins, collaborators and access tokens are instance-wide. Anyone may open any
+  tenant host and sees whatever their access level allows under that prefix. Private repos stay
+  private by the usual ACL, not by tenancy.
+- SSH and `git://` have no Host header, so they are never tenant-scoped; `ssh://<box>:23231/example/foo`
+  works from any name that resolves to the instance. Create a tenant's repos with
+  `ssh ... repo create example/foo` as usual.
+- The SSH TUI lists every repo.
+
+Operating it: each hostname needs DNS, TLS and routing to the same instance (hub Caddy site block
+on the mesh, Cloudflare tunnel ingress for public names), the proxy must pass the original `Host`
+through (Caddy and cloudflared do by default), and `http.cors.allowed_origins` must list the
+tenant origins if browsers on them call the API cross-origin (same-origin use needs nothing).
+Deploying a tenant's logo is the same as a skin: drop it in `scripts/skins/<host>/` and point the
+tenant's `skin.logo` at it. Covered by `testscript/testdata/tenants.txtar` end to end.
 
 ---
 

@@ -14,6 +14,7 @@ import (
 	"net/http"
 	"path"
 	"strings"
+	"sync"
 )
 
 //go:embed all:dist
@@ -87,11 +88,29 @@ func injectSkin(html []byte, skin *Skin) []byte {
 // Handler serves the embedded SPA: real files (JS/CSS/images) are served from
 // the build, and any other navigable path falls back to index.html so client-
 // side routing and deep links work. When no build is embedded it serves a
-// placeholder explaining how to build the UI. A non-nil skin is inlined into
-// index.html; see Skin.
-func Handler(skin *Skin) http.Handler {
+// placeholder explaining how to build the UI.
+//
+// skinFor picks the skin for a request (nil, or returning nil, means the
+// stock look); it exists so one instance can wear a different skin per
+// hostname. The injected page is cached per distinct *Skin, so callers should
+// hand back the same pointer for the same skin rather than rebuilding it.
+func Handler(skinFor func(*http.Request) *Skin) http.Handler {
 	fileServer := http.FileServer(http.FS(ui))
-	page := injectSkin(indexHTML, skin)
+	var pages sync.Map // *Skin -> []byte
+	pageFor := func(r *http.Request) []byte {
+		var skin *Skin
+		if skinFor != nil {
+			skin = skinFor(r)
+		}
+		if skin.IsZero() {
+			return indexHTML
+		}
+		if p, ok := pages.Load(skin); ok {
+			return p.([]byte)
+		}
+		p, _ := pages.LoadOrStore(skin, injectSkin(indexHTML, skin))
+		return p.([]byte)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := cleanPath(r.URL.Path)
 
@@ -105,6 +124,7 @@ func Handler(skin *Skin) http.Handler {
 			return
 		}
 
+		page := pageFor(r)
 		if len(page) == 0 {
 			servePlaceholder(w)
 			return

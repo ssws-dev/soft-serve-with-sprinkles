@@ -477,7 +477,14 @@ func cmdCurl(ts *testscript.TestScript, neg bool, args []string) {
 				if len(parts) != 2 {
 					return fmt.Errorf("invalid header: %s", header)
 				}
-				req.Header.Add(strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1]))
+				key, value := strings.TrimSpace(parts[0]), strings.TrimSpace(parts[1])
+				// net/http ignores Header["Host"]; the request field is what
+				// goes on the wire. Needed to test white-labeled hostnames.
+				if strings.EqualFold(key, "Host") {
+					req.Host = value
+					continue
+				}
+				req.Header.Add(key, value)
 			}
 
 			if userInfo := url.User; userInfo != nil {

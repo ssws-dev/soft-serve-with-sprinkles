@@ -125,7 +125,7 @@ func apiUploadAsset(w http.ResponseWriter, r *http.Request) {
 	al := be.AccessLevelForUser(ctx, name, user)
 	// Below read access the repo's existence stays hidden, like every other
 	// endpoint; readers get an honest 403.
-	if al < access.ReadOnlyAccess {
+	if !tenantAllows(r, name) || al < access.ReadOnlyAccess {
 		apiError(w, http.StatusNotFound, "repository not found")
 		return
 	}

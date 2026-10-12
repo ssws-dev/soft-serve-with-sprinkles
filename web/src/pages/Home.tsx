@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout'
-import { useRepos } from '../lib/queries'
+import { useInstanceMeta, useRepos } from '../lib/queries'
 import type { RepoMeta } from '../lib/schemas'
 import { useFavorites } from '../lib/useFavorites'
 import { useKeyboardNav } from '../lib/useKeyboardNav'
@@ -19,7 +19,10 @@ type NavItem =
 
 // buildLevel groups repos into the folders + repos directly under `prefix`,
 // treating slash-separated repo names as a directory tree of arbitrary depth.
-function buildLevel(repos: RepoMeta[], prefix: string): { folders: Folder[]; repoCards: RepoMeta[] } {
+function buildLevel(
+  repos: RepoMeta[],
+  prefix: string,
+): { folders: Folder[]; repoCards: RepoMeta[] } {
   const base = prefix ? prefix + '/' : ''
   const folderCounts = new Map<string, number>()
   const repoCards: RepoMeta[] = []
@@ -189,12 +192,17 @@ export default function Home() {
   const gridRef = useRef<HTMLDivElement>(null)
   const [showHelp, setShowHelp] = useState(false)
 
-  const path = sp.get('path') ?? ''
+  // On a white-labeled host the server only returns repos under the tenant's
+  // prefix, so the folder view starts there instead of showing one lonely
+  // top-level folder; the prefix is still part of every name and link.
+  const meta = useInstanceMeta()
+  const root = meta.data?.tenant?.prefix.replace(/\/+$/, '') ?? ''
+  const path = sp.get('path') ?? root
   const q = (sp.get('q') ?? '').trim()
   const host = window.location.hostname || 'localhost'
 
   const all = repos.data?.repos ?? []
-  const atRoot = path === '' && !q
+  const atRoot = path === root && !q
   const { folders, repoCards } = useMemo(() => buildLevel(all, path), [all, path])
   const results = useMemo(
     () => (q ? all.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())) : []),
@@ -219,8 +227,10 @@ export default function Home() {
       return results.map((r) => ({ kind: 'repo', key: r.name, link: `/r/${r.name}`, repo: r }))
     }
     const items: NavItem[] = []
-    for (const r of favRepos) items.push({ kind: 'repo', key: `fav:${r.name}`, link: `/r/${r.name}`, repo: r })
-    for (const f of folders) items.push({ kind: 'folder', key: `dir:${f.path}`, link: folderLink(f.path), folder: f })
+    for (const r of favRepos)
+      items.push({ kind: 'repo', key: `fav:${r.name}`, link: `/r/${r.name}`, repo: r })
+    for (const f of folders)
+      items.push({ kind: 'folder', key: `dir:${f.path}`, link: folderLink(f.path), folder: f })
     for (const r of repoCards) {
       if (atRoot && favSet.has(r.name)) continue // already pinned above
       items.push({ kind: 'repo', key: r.name, link: `/r/${r.name}`, repo: r })
@@ -252,7 +262,7 @@ export default function Home() {
     onParent: () => {
       if (q) {
         setQuery('')
-      } else if (path) {
+      } else if (path && path !== root) {
         const i = path.lastIndexOf('/')
         goToPath(i === -1 ? '' : path.slice(0, i))
       }
@@ -276,7 +286,13 @@ export default function Home() {
 
   const renderItem = (item: NavItem, idx: number) =>
     item.kind === 'folder' ? (
-      <FolderCard key={item.key} folder={item.folder} to={item.link} selected={idx === index} idx={idx} />
+      <FolderCard
+        key={item.key}
+        folder={item.folder}
+        to={item.link}
+        selected={idx === index}
+        idx={idx}
+      />
     ) : (
       <RepoCard
         key={item.key}
@@ -288,7 +304,10 @@ export default function Home() {
       />
     )
 
-  const segments = path ? path.split('/') : []
+  // Breadcrumb segments below the root; on a tenant host the prefix is implied.
+  const rel = root ? (path.startsWith(root + '/') ? path.slice(root.length + 1) : '') : path
+  const segments = rel ? rel.split('/') : []
+  const fullPath = (sub: string) => (root ? (sub ? `${root}/${sub}` : root) : sub)
   const favCount = favRepos.length
 
   return (
@@ -327,7 +346,10 @@ export default function Home() {
                   {isLast ? (
                     <span className="text-neutral-500">{seg}</span>
                   ) : (
-                    <Link to={folderLink(sub)} className="text-neutral-500 hover:text-raspberry">
+                    <Link
+                      to={folderLink(fullPath(sub))}
+                      className="text-neutral-500 hover:text-raspberry"
+                    >
                       {seg}
                     </Link>
                   )}
@@ -384,9 +406,9 @@ export default function Home() {
       )}
 
       <p className="mt-12 text-center text-xs text-neutral-300">
-        <span className="font-mono">j/k</span> move ·{' '}
-        <span className="font-mono">enter</span> open · <span className="font-mono">/</span> search ·{' '}
-        <span className="font-mono">f</span> favorite · <span className="font-mono">?</span> shortcuts
+        <span className="font-mono">j/k</span> move · <span className="font-mono">enter</span> open
+        · <span className="font-mono">/</span> search · <span className="font-mono">f</span>{' '}
+        favorite · <span className="font-mono">?</span> shortcuts
       </p>
 
       {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}

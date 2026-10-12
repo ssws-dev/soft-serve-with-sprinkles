@@ -208,6 +208,14 @@ func withAccess(next http.Handler) http.HandlerFunc {
 		// We're not checking for errors here because we want to allow
 		// repo creation on the fly.
 		repoName := mux.Vars(r)["repo"]
+
+		// On a white-labeled host, repositories outside the tenant's prefix
+		// do not exist: not for clone, push, LFS, or go-get.
+		if !tenantAllows(r, repoName) {
+			renderNotFound(w, r)
+			return
+		}
+
 		repo, _ := be.Repository(ctx, repoName)
 		ctx = proto.WithRepositoryContext(ctx, repo)
 		r = r.WithContext(ctx)

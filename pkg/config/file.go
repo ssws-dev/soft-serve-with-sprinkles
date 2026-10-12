@@ -175,6 +175,18 @@ statuses:
 #    ok: "#9ed36e"
 #    info: "#6fb3e8"
 
+# White-label lite: requests on these hostnames wear the tenant's skin and see
+# only the repositories under its name prefix (URLs keep the prefix). Users,
+# keys and admins stay instance-wide. YAML only; no environment form.
+#tenants:
+#  - hosts: ["code.example.com"]
+#    prefix: "example/"
+#    skin:
+#      title: "Example Code"
+#      logo: "skin/example/logo.svg"
+#      light: { accent: "#2563eb" }
+#      dark: { accent: "#60a5fa" }
+
 # Additional admin keys.
 #initial_admin_keys:
 #  - "ssh-rsa AAAAB3NzaC1yc2..."

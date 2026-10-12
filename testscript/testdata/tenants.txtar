@@ -1,0 +1,85 @@
+# vi: set ft=conf
+
+# White-label lite: a hostname listed under `tenants:` sees only the repos
+# under its prefix and wears its own skin. Tenants are YAML-only, so the
+# config file is written before the server starts.
+
+# FIXME: don't skip windows
+[windows] skip 'curl makes github actions hang'
+
+cp config.yaml $DATA_PATH/config.yaml
+
+# start soft serve
+exec soft serve &
+# wait for SSH server to start
+ensureserverrunning SSH_PORT
+
+soft repo create example/foo -d tenant-repo
+soft repo create example/sub/deep -d nested-tenant-repo
+soft repo create other/bar -d someone-else
+soft repo create examples -d prefix-lookalike
+
+# the bare host sees everything
+curl http://localhost:$HTTP_PORT/api/v1/repos
+stdout '"name":"example/foo"'
+stdout '"name":"other/bar"'
+stdout '"name":"examples"'
+curl http://localhost:$HTTP_PORT/api/v1/meta
+stdout '"name":"Test Soft Serve"'
+! stdout 'tenant'
+! stdout 'Example Code'
+
+# the tenant host lists only its prefix (port and case do not matter)
+curl -H 'Host: Example.TEST:8443' http://localhost:$HTTP_PORT/api/v1/repos
+stdout '"name":"example/foo"'
+stdout '"name":"example/sub/deep"'
+! stdout 'other/bar'
+! stdout '"name":"examples"'
+
+# ...and wears its skin, with the tenant object the SPA roots its tree at
+curl -H 'Host: example.test' http://localhost:$HTTP_PORT/api/v1/meta
+stdout '"name":"Test Soft Serve"'
+stdout '"title":"Example Code"'
+stdout '"--color-raspberry":"#2563eb"'
+stdout '"tenant":{"host":"example.test","prefix":"example/"}'
+
+# repo endpoints: inside the prefix works, outside is 404 on the tenant host
+curl -H 'Host: example.test' http://localhost:$HTTP_PORT/api/v1/repos/example/foo
+stdout '"name":"example/foo"'
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/api/v1/repos/other/bar
+stderr '404'
+stdout 'not found'
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/api/v1/repos/other/bar/tree
+stderr '404'
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/api/v1/repos/examples
+stderr '404'
+# the same repo is fine on the bare host
+curl -v http://localhost:$HTTP_PORT/api/v1/repos/other/bar
+stderr '200'
+
+# git smart HTTP and go-get follow the same rule
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/example/foo.git/info/refs?service=git-upload-pack
+stderr '200'
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/other/bar.git/info/refs?service=git-upload-pack
+stderr '404'
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/other/bar?go-get=1
+stderr '404'
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/example/foo?go-get=1
+stderr '200'
+
+# cloning through the tenant host: allowed inside, refused outside
+git clone -c 'http.extraHeader=Host: example.test' http://localhost:$HTTP_PORT/example/foo foo-clone
+! git clone -c 'http.extraHeader=Host: example.test' http://localhost:$HTTP_PORT/other/bar bar-clone
+
+# stop the server
+[windows] stopserver
+[windows] ! stderr .
+
+-- config.yaml --
+tenants:
+  - hosts: [example.test]
+    prefix: example/
+    skin:
+      title: Example Code
+      light:
+        accent: "#2563eb"

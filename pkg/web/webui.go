@@ -16,7 +16,7 @@ import (
 // and browser navigations while letting all git protocol traffic fall through
 // to the git handlers.
 func WebUIController(ctx context.Context, r *mux.Router) {
-	h := webui.Handler(skinFromConfig(config.FromContext(ctx)))
+	h := webui.Handler(skinResolver(config.FromContext(ctx)))
 	r.NewRoute().MatcherFunc(func(req *http.Request, _ *mux.RouteMatch) bool {
 		return webui.IsUIRequest(req)
 	}).Handler(h)

@@ -20,7 +20,15 @@ func skinRouter(t *testing.T, cfg *config.Config) http.Handler {
 	r := mux.NewRouter()
 	SkinController(ctx, r)
 	r.PathPrefix("/").HandlerFunc(renderNotFound)
-	return r
+	return withTestContext(cfg, r)
+}
+
+// withTestContext stands in for NewContextHandler + NewTenantHandler: it puts
+// the config in the request context and resolves the tenant from Host.
+func withTestContext(cfg *config.Config, next http.Handler) http.Handler {
+	return NewTenantHandler(cfg)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(config.WithContext(r.Context(), cfg)))
+	}))
 }
 
 func TestSkinFiles_Served(t *testing.T) {

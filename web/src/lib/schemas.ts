@@ -388,9 +388,21 @@ export const skinSchema = z.object({
 })
 export type Skin = z.infer<typeof skinSchema>
 
+/**
+ * The white-label tenant a request landed on (config `tenants:`): the host
+ * that matched and the repo-name prefix this host is scoped to. Absent on the
+ * bare instance.
+ */
+export const tenantSchema = z.object({
+  host: z.string(),
+  prefix: z.string(),
+})
+export type Tenant = z.infer<typeof tenantSchema>
+
 export const instanceMetaSchema = z.object({
   name: z.string(),
   // Optional so a pre-skin server (or a hand-written mock) still parses.
   skin: skinSchema.optional(),
+  tenant: tenantSchema.optional(),
 })
 export type InstanceMeta = z.infer<typeof instanceMetaSchema>

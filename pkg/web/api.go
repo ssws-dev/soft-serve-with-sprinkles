@@ -106,10 +106,16 @@ func apiNotFound(w http.ResponseWriter, _ *http.Request) {
 // dev server and API clients see.
 func apiMeta(w http.ResponseWriter, r *http.Request) {
 	cfg := config.FromContext(r.Context())
-	apiJSON(w, http.StatusOK, map[string]any{
+	out := map[string]any{
 		"name": cfg.Name,
-		"skin": skinFromConfig(cfg),
-	})
+		"skin": requestSkin(r),
+	}
+	// Only present on a white-labeled host, so the SPA can root its folder
+	// view at the tenant's prefix.
+	if t := requestTenantMeta(r); t != nil {
+		out["tenant"] = t
+	}
+	apiJSON(w, http.StatusOK, out)
 }
 
 // authedUser returns the user authenticated by the request's access token
@@ -146,7 +152,8 @@ func repoFromRequest(w http.ResponseWriter, r *http.Request) (proto.Repository, 
 	ctx := r.Context()
 	be := backend.FromContext(ctx)
 	name := utils.SanitizeRepo(mux.Vars(r)["repo"])
-	if be.AccessLevelForUser(ctx, name, authedUser(r)) < access.ReadOnlyAccess {
+	// Outside the tenant's prefix the repo does not exist on this host.
+	if !tenantAllows(r, name) || be.AccessLevelForUser(ctx, name, authedUser(r)) < access.ReadOnlyAccess {
 		apiError(w, http.StatusNotFound, "repository not found")
 		return nil, false
 	}
@@ -400,7 +407,7 @@ func apiListRepos(w http.ResponseWriter, r *http.Request) {
 	user := authedUser(r)
 	out := make([]repoMeta, 0, len(all))
 	for _, rp := range all {
-		if rp.IsHidden() {
+		if rp.IsHidden() || !tenantAllows(r, rp.Name()) {
 			continue
 		}
 		if be.AccessLevelForUser(ctx, rp.Name(), user) < access.ReadOnlyAccess {
@@ -886,7 +893,7 @@ func apiPostStatus(w http.ResponseWriter, r *http.Request) {
 	al := be.AccessLevelForUser(ctx, name, user)
 	// Below read access the repo's existence stays hidden, like every
 	// other endpoint; readers get an honest 403.
-	if al < access.ReadOnlyAccess {
+	if !tenantAllows(r, name) || al < access.ReadOnlyAccess {
 		apiError(w, http.StatusNotFound, "repository not found")
 		return
 	}

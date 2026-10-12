@@ -199,6 +199,32 @@ type SkinConfig struct {
 	Dark SkinPalette `envPrefix:"DARK_" yaml:"dark"`
 }
 
+// TenantConfig is one white-labeled view of the instance ("white-label
+// lite"): requests arriving on any of Hosts wear Skin and see only the
+// repositories whose names start with Prefix. It is a presentation boundary,
+// not a security one: users, keys, admins and the SSH TUI are instance-wide.
+//
+// Tenants are YAML-only; there is no environment form for a list of them.
+type TenantConfig struct {
+	// Hosts are the request Host names (no scheme, no port) that select this
+	// tenant. Matching is case-insensitive.
+	Hosts []string `env:"-" yaml:"hosts"`
+
+	// Prefix is the repository name prefix this tenant owns, e.g. "example/".
+	// Validate normalizes it to have no leading slash and one trailing slash.
+	Prefix string `env:"-" yaml:"prefix"`
+
+	// Skin is the look served on this tenant's hosts; same rules as the
+	// top-level skin.
+	Skin SkinConfig `env:"-" yaml:"skin"`
+}
+
+// Allows reports whether a repository name belongs to this tenant. A nil
+// tenant (the bare instance) allows everything.
+func (t *TenantConfig) Allows(repo string) bool {
+	return t == nil || strings.HasPrefix(repo, t.Prefix)
+}
+
 // Config is the configuration for Soft Serve.
 type Config struct {
 	// Name is the name of the server.
@@ -236,6 +262,9 @@ type Config struct {
 
 	// Skin is the per-instance look of the web UI.
 	Skin SkinConfig `envPrefix:"SKIN_" yaml:"skin"`
+
+	// Tenants are the white-labeled hostnames served by this instance.
+	Tenants []TenantConfig `env:"-" yaml:"tenants"`
 
 	// InitialAdminKeys is a list of public keys that will be added to the list of admins.
 	InitialAdminKeys []string `env:"INITIAL_ADMIN_KEYS" envSeparator:"\n" yaml:"initial_admin_keys"`
@@ -545,7 +574,10 @@ func (c *Config) Validate() error {
 		c.DB.DataSource = filepath.Join(c.DataPath, c.DB.DataSource)
 	}
 
-	if err := c.validateSkin(); err != nil {
+	if err := c.Skin.validate(c, "skin"); err != nil {
+		return err
+	}
+	if err := c.validateTenants(); err != nil {
 		return err
 	}
 
@@ -578,14 +610,15 @@ var SkinImageTypes = map[string]string{
 	".jpeg": "image/jpeg",
 }
 
-// validateSkin checks the skin colors and resolves the logo/favicon paths to
-// absolute paths inside the data directory. It runs after DataPath has been
-// made absolute and is idempotent, since Validate runs once per config source.
-func (c *Config) validateSkin() error {
+// validate checks the skin colors and resolves the logo/favicon paths to
+// absolute paths inside the data directory. key names the block in error
+// messages ("skin", "tenants[0].skin"). Safe to run more than once: paths
+// that are already absolute stay put.
+func (s *SkinConfig) validate(c *Config, key string) error {
 	for _, mode := range []struct {
 		name string
 		pal  *SkinPalette
-	}{{"light", &c.Skin.Light}, {"dark", &c.Skin.Dark}} {
+	}{{"light", &s.Light}, {"dark", &s.Dark}} {
 		for _, f := range []struct {
 			key string
 			val string
@@ -597,17 +630,94 @@ func (c *Config) validateSkin() error {
 			{"info", mode.pal.Info},
 		} {
 			if f.val != "" && !skinColorRe.MatchString(f.val) {
-				return fmt.Errorf("skin.%s.%s: invalid color %q (want #rgb or #rrggbb)", mode.name, f.key, f.val)
+				return fmt.Errorf("%s.%s.%s: invalid color %q (want #rgb or #rrggbb)", key, mode.name, f.key, f.val)
 			}
 		}
 	}
 
 	var err error
-	if c.Skin.Logo, err = c.resolveSkinFile("logo", c.Skin.Logo); err != nil {
+	if s.Logo, err = c.resolveSkinFile(key+".logo", s.Logo); err != nil {
 		return err
 	}
-	if c.Skin.Favicon, err = c.resolveSkinFile("favicon", c.Skin.Favicon); err != nil {
+	if s.Favicon, err = c.resolveSkinFile(key+".favicon", s.Favicon); err != nil {
 		return err
+	}
+	return nil
+}
+
+// validateTenants normalizes and checks the tenants: every tenant needs at
+// least one host and a prefix, hosts and prefixes are unique across tenants,
+// and each skin passes the skin rules. Idempotent, like the rest of Validate.
+func (c *Config) validateTenants() error {
+	hosts := map[string]int{}
+	prefixes := map[string]int{}
+	for i := range c.Tenants {
+		t := &c.Tenants[i]
+		key := fmt.Sprintf("tenants[%d]", i)
+
+		if len(t.Hosts) == 0 {
+			return fmt.Errorf("%s.hosts: at least one host is required", key)
+		}
+		for j, h := range t.Hosts {
+			if strings.ContainsAny(h, "/ \t") {
+				return fmt.Errorf("%s.hosts[%d]: %q is not a hostname (no scheme, no path)", key, j, h)
+			}
+			h = NormalizeHost(h)
+			if h == "" {
+				return fmt.Errorf("%s.hosts[%d]: %q is not a hostname", key, j, t.Hosts[j])
+			}
+			if prev, dup := hosts[h]; dup && prev != i {
+				return fmt.Errorf("%s.hosts[%d]: %q is already used by tenants[%d]", key, j, h, prev)
+			}
+			hosts[h] = i
+			t.Hosts[j] = h
+		}
+
+		p := strings.Trim(strings.TrimSpace(t.Prefix), "/")
+		if p == "" {
+			return fmt.Errorf("%s.prefix: a repository name prefix such as %q is required", key, "example/")
+		}
+		p += "/"
+		if prev, dup := prefixes[p]; dup {
+			return fmt.Errorf("%s.prefix: %q is already used by tenants[%d]", key, p, prev)
+		}
+		prefixes[p] = i
+		t.Prefix = p
+
+		if err := t.Skin.validate(c, key+".skin"); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// NormalizeHost lowercases a Host header value and strips any port and
+// trailing dot, so "Code.Example.COM:8443" matches a tenant host
+// "code.example.com".
+func NormalizeHost(h string) string {
+	h = strings.TrimSpace(h)
+	// A bracketed IPv6 literal keeps its brackets; anything else loses the
+	// port after the last colon when there is exactly one colon.
+	if !strings.HasPrefix(h, "[") {
+		if i := strings.LastIndex(h, ":"); i >= 0 && strings.Count(h, ":") == 1 {
+			h = h[:i]
+		}
+	} else if i := strings.LastIndex(h, "]:"); i >= 0 {
+		h = h[:i+1]
+	}
+	return strings.ToLower(strings.TrimSuffix(h, "."))
+}
+
+// TenantForHost returns the tenant whose hosts include the given Host header
+// value, or nil for the bare instance.
+func (c *Config) TenantForHost(host string) *TenantConfig {
+	h := NormalizeHost(host)
+	for i := range c.Tenants {
+		for _, th := range c.Tenants[i].Hosts {
+			if th == h {
+				return &c.Tenants[i]
+			}
+		}
 	}
 	return nil
 }
@@ -625,10 +735,10 @@ func (c *Config) resolveSkinFile(key, p string) (string, error) {
 	abs = filepath.Clean(abs)
 	rel, err := filepath.Rel(c.DataPath, abs)
 	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-		return "", fmt.Errorf("skin.%s: %q is outside the data directory %s", key, p, c.DataPath)
+		return "", fmt.Errorf("%s: %q is outside the data directory %s", key, p, c.DataPath)
 	}
 	if _, ok := SkinImageTypes[strings.ToLower(filepath.Ext(abs))]; !ok {
-		return "", fmt.Errorf("skin.%s: %q must be an svg, png, webp, ico, or jpg file", key, p)
+		return "", fmt.Errorf("%s: %q must be an svg, png, webp, ico, or jpg file", key, p)
 	}
 	return abs, nil
 }
