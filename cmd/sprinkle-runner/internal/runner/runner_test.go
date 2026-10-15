@@ -130,7 +130,8 @@ func TestConcurrencyRespected(t *testing.T) {
 
 	for i := 0; i < 5; i++ {
 		sha := fmt.Sprintf("%040x", i+1)
-		if err := r.Enqueue(Job{Repo: "a/b", Ref: "refs/heads/main", SHA: sha}); err != nil {
+		repo := fmt.Sprintf("a/r%d", i) // distinct repos: one repo never runs twice at once
+		if err := r.Enqueue(Job{Repo: repo, Ref: "refs/heads/main", SHA: sha}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -144,6 +145,35 @@ func TestConcurrencyRespected(t *testing.T) {
 	if max := atomic.LoadInt32(&fake.maxRunning); max != 2 {
 		t.Errorf("max concurrent runs = %d, want 2", max)
 	}
+}
+
+// A burst for one repo runs one at a time, and doesn't hold the
+// other workers hostage: a second repo queued behind the burst still runs.
+func TestOneRepoRunsSerially(t *testing.T) {
+	fake := &fakeExecutor{gate: make(chan struct{})}
+	r := newTestRunner(t, Config{Concurrency: 3, QueueSize: 16}, fake)
+
+	for i := 0; i < 4; i++ {
+		sha := fmt.Sprintf("%040x", i+1)
+		if err := r.Enqueue(Job{Repo: "a/burst", Ref: "refs/heads/main", SHA: sha}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := r.Enqueue(Job{Repo: "a/other", Ref: "refs/heads/main", SHA: fmt.Sprintf("%040x", 99)}); err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "burst and other both running", func() bool { return atomic.LoadInt32(&fake.running) == 2 })
+	close(fake.gate)
+	waitFor(t, "all jobs executed", func() bool {
+		fake.mu.Lock()
+		defer fake.mu.Unlock()
+		return len(fake.executed) == 5
+	})
+	if max := atomic.LoadInt32(&fake.maxRunning); max != 2 {
+		t.Errorf("max concurrent runs = %d, want 2 (one per repo)", max)
+	}
+	// Order within a burst is not asserted: two workers drawing jobs for the
+	// same busy repo park them in whichever order they win the lock.
 }
 
 func TestQueueFull(t *testing.T) {

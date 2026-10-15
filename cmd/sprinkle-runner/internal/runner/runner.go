@@ -102,7 +102,7 @@ type Result struct {
 // Config tunes the runner.
 type Config struct {
 	Workdir     string   // run dirs live under Workdir/runs
-	Concurrency int      // parallel workers (default 2)
+	Concurrency int      // parallel workers across repos (default 2); one repo never runs twice at once
 	QueueSize   int      // pending-job bound (default 64)
 	KeepRuns    int      // retained run dirs per repo (default 20)
 	Allowlist   []string // repos allowed to build; empty allows all
@@ -126,6 +126,13 @@ type Runner struct {
 	mu     sync.Mutex
 	closed bool
 	seq    int
+	// active holds one entry per repo with a run in flight; the slice is the
+	// jobs for that repo that arrived meanwhile. act names its containers
+	// from the workflow and job, so two runs of one repo would collide —
+	// a worker that draws a busy repo parks the job here and moves on, and
+	// the worker owning the repo drains it, so a burst for one repo (a tag
+	// mirror push) never stalls the other workers.
+	active map[string][]Job
 }
 
 // New builds a Runner; zero config fields get defaults.
@@ -151,6 +158,7 @@ func New(cfg Config, exec Executor, reporter Reporter, logger *slog.Logger) *Run
 		reporter: reporter,
 		logger:   logger,
 		jobs:     make(chan Job, cfg.QueueSize),
+		active:   map[string][]Job{},
 	}
 }
 
@@ -175,10 +183,47 @@ func (r *Runner) Start(ctx context.Context) {
 		go func() {
 			defer r.wg.Done()
 			for job := range r.jobs {
-				r.runOne(ctx, job)
+				if !r.claim(job) {
+					continue // parked; the worker that owns the repo runs it
+				}
+				for {
+					r.runOne(ctx, job)
+					next, ok := r.release(job.Repo)
+					if !ok {
+						break
+					}
+					job = next
+				}
 			}
 		}()
 	}
+}
+
+// claim marks job's repo as running and returns true, or parks job behind
+// the run already in flight for that repo and returns false.
+func (r *Runner) claim(job Job) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if parked, busy := r.active[job.Repo]; busy {
+		r.active[job.Repo] = append(parked, job)
+		return false
+	}
+	r.active[job.Repo] = nil
+	return true
+}
+
+// release hands back the next parked job for repo, keeping the repo claimed,
+// or frees the repo when nothing is parked.
+func (r *Runner) release(repo string) (Job, bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	parked := r.active[repo]
+	if len(parked) == 0 {
+		delete(r.active, repo)
+		return Job{}, false
+	}
+	r.active[repo] = parked[1:]
+	return parked[0], true
 }
 
 // Enqueue adds a job to the queue without blocking.

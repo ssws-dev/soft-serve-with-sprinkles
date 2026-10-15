@@ -408,6 +408,12 @@ sprinkle-runner \
 
 Every flag has a `SPRINKLE_*` env fallback; `-allow repo1,repo2` restricts which
 repos build; `-concurrency`/`-queue`/`-keep` tune the pool and run retention.
+`-concurrency` is across repos: two runs of the **same** repo never overlap
+(act derives container names from the workflow and job, so they would
+collide). A worker that draws a busy repo parks the job with that repo's
+running worker and takes the next one, so a burst for one repo — a tag mirror
+push queues one run per tag — does not idle the other workers. Before
+2026-10-15 there was no such lock and live configs pinned `-concurrency 1`.
 Trigger it from the same global hook, minus the systemd-run:
 
 ```bash
