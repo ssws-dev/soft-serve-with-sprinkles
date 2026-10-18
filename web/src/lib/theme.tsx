@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
-import { applyFont, applyPalette, defaultTheme, inlineSkin, useSkin } from './skin'
+import { applyFont, applyFontURL, applyPalette, defaultTheme, inlineSkin, useSkin } from './skin'
 
 // Light/dark theme state. The palette itself lives in index.css as CSS
 // variable overrides on [data-theme='dark']; this context only tracks which
@@ -36,6 +36,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     document.documentElement.dataset.theme = theme
     applyPalette(skin, theme)
     applyFont(skin)
+    applyFontURL(skin)
   }, [theme, skin])
 
   const toggle = () =>

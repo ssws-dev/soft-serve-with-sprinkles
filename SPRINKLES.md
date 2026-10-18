@@ -297,11 +297,14 @@ skin:
     info: "#6fb3e8"
   theme: "dark"                 # first-visit color mode; the visitor's toggle still wins
   font: "'JetBrains Mono', ui-monospace, monospace"   # CSS font-family for the whole UI
+  font_url: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap"
 ```
 
 `theme` only decides what a visitor with no stored choice sees first (default: their OS
 preference). `font` replaces the `--font-sans` stack; family names, commas and quotes only, so it
-can be inlined safely. Both work per tenant, too.
+can be inlined safely. `font_url` is an absolute http(s) stylesheet (typically Google Fonts) linked
+into `<head>` before first paint so the family in `font` actually loads; without it visitors get
+whatever of the stack they have installed. All three work per tenant, too.
 
 The same keys work as environment variables (`SOFT_SERVE_SKIN_TITLE`, `SOFT_SERVE_SKIN_LOGO`,
 `SOFT_SERVE_SKIN_LIGHT_ACCENT`, `SOFT_SERVE_SKIN_DARK_SURFACE_ALT`, …), so a systemd

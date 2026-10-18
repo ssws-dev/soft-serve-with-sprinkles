@@ -54,11 +54,13 @@ type Skin struct {
 	// the OS. Font is a CSS font-family list for the whole UI.
 	Theme string `json:"theme,omitempty"`
 	Font  string `json:"font,omitempty"`
+	// FontURL is a stylesheet (http(s)) the page loads before first paint.
+	FontURL string `json:"font_url,omitempty"`
 }
 
 // IsZero reports whether the skin changes nothing from the stock look.
 func (s *Skin) IsZero() bool {
-	return s == nil || (s.Title == "" && s.Logo == "" && s.Favicon == "" && len(s.Light) == 0 && len(s.Dark) == 0 && s.Theme == "" && s.Font == "")
+	return s == nil || (s.Title == "" && s.Logo == "" && s.Favicon == "" && len(s.Light) == 0 && len(s.Dark) == 0 && s.Theme == "" && s.Font == "" && s.FontURL == "")
 }
 
 // skinMarker is where index.html wants the skin script: early in <head>, so

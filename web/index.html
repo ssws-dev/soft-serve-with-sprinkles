@@ -37,6 +37,13 @@
           var pal = s[document.documentElement.dataset.theme]
           for (var k in pal) document.documentElement.style.setProperty(k, pal[k])
           if (s.font) document.documentElement.style.setProperty('--font-sans', s.font)
+          if (s.font_url) {
+            var l = document.createElement('link')
+            l.rel = 'stylesheet'
+            l.href = s.font_url
+            l.dataset.skinFont = ''
+            document.head.appendChild(l)
+          }
           if (s.title) document.title = s.title
           if (s.favicon) {
             var icon = document.querySelector('link[rel="icon"]')

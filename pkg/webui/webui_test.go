@@ -120,7 +120,7 @@ func TestSkinIsZero(t *testing.T) {
 	if !(&Skin{}).IsZero() || !(*Skin)(nil).IsZero() {
 		t.Error("empty skin should be zero")
 	}
-	for _, s := range []*Skin{{Title: "x"}, {Logo: "/l"}, {Favicon: "/f"}, {Light: map[string]string{"a": "b"}}, {Dark: map[string]string{"a": "b"}}, {Theme: "dark"}, {Font: "monospace"}} {
+	for _, s := range []*Skin{{Title: "x"}, {Logo: "/l"}, {Favicon: "/f"}, {Light: map[string]string{"a": "b"}}, {Dark: map[string]string{"a": "b"}}, {Theme: "dark"}, {Font: "monospace"}, {FontURL: "https://f/x.css"}} {
 		if s.IsZero() {
 			t.Errorf("%+v should not be zero", s)
 		}

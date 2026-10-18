@@ -191,3 +191,32 @@ func TestSkinThemeAndFont(t *testing.T) {
 		}
 	}
 }
+
+func TestSkinFontURL(t *testing.T) {
+	is := is.New(t)
+	td := t.TempDir()
+	good := "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap"
+	cfg := &Config{DataPath: td, Skin: SkinConfig{FontURL: " " + good + " "}}
+	is.NoErr(cfg.Validate())
+	is.Equal(cfg.Skin.FontURL, good) // trimmed, otherwise untouched (query string intact)
+	is.NoErr(cfg.Validate())         // idempotent
+	is.NoErr((&Config{DataPath: td, Skin: SkinConfig{FontURL: "http://fonts.internal/mono.css"}}).Validate())
+
+	for name, u := range map[string]string{
+		"relative":   "/fonts/mono.css",
+		"no host":    "https:///mono.css",
+		"javascript": "javascript:alert(1)",
+		"data":       "data:text/css,body{}",
+		"ftp":        "ftp://x/y.css",
+		"garbage":    "not a url",
+	} {
+		err := (&Config{DataPath: td, Skin: SkinConfig{FontURL: u}}).Validate()
+		if err == nil || !strings.Contains(err.Error(), "skin.font_url") {
+			t.Errorf("%s: got %v, want skin.font_url error", name, err)
+		}
+	}
+	err := (&Config{DataPath: td, Tenants: []TenantConfig{{Hosts: []string{"a.test"}, Prefix: "a/", Skin: SkinConfig{FontURL: "nope"}}}}).Validate()
+	if err == nil || !strings.Contains(err.Error(), "tenants[0].skin.font_url") {
+		t.Errorf("tenant: got %v", err)
+	}
+}

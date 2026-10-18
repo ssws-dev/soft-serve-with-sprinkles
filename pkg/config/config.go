@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -209,6 +210,11 @@ type SkinConfig struct {
 	// "'JetBrains Mono', ui-monospace, monospace". Family names, commas,
 	// quotes and hyphens only. Empty keeps the stock sans-serif stack.
 	Font string `env:"FONT" yaml:"font"`
+
+	// FontURL is an http(s) stylesheet the page loads before first paint,
+	// typically a Google Fonts CSS URL that provides the family named in
+	// Font. Empty loads nothing.
+	FontURL string `env:"FONT_URL" yaml:"font_url"`
 }
 
 // TenantConfig is one white-labeled view of the instance ("white-label
@@ -686,6 +692,14 @@ func (s *SkinConfig) validate(c *Config, key string) error {
 	s.Font = strings.TrimSpace(s.Font)
 	if s.Font != "" && (len(s.Font) > 200 || !skinFontRe.MatchString(s.Font)) {
 		return fmt.Errorf("%s.font: %q must be a CSS font-family list (family names, commas and quotes only, at most 200 characters)", key, s.Font)
+	}
+
+	s.FontURL = strings.TrimSpace(s.FontURL)
+	if s.FontURL != "" {
+		u, err := url.Parse(s.FontURL)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(s.FontURL) > 2048 {
+			return fmt.Errorf("%s.font_url: %q must be an absolute http(s) URL of a stylesheet", key, s.FontURL)
+		}
 	}
 
 	var err error

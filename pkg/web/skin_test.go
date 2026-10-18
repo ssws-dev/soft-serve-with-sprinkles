@@ -166,9 +166,9 @@ func TestSkinFromConfig(t *testing.T) {
 
 	// Theme and font pass straight through and make the skin non-zero on
 	// their own.
-	cfg = &config.Config{Skin: config.SkinConfig{Theme: "dark", Font: "'JetBrains Mono', monospace"}}
+	cfg = &config.Config{Skin: config.SkinConfig{Theme: "dark", Font: "'JetBrains Mono', monospace", FontURL: "https://fonts.example/mono.css"}}
 	got = skinFromConfig(cfg)
-	if got.IsZero() || got.Theme != "dark" || got.Font != "'JetBrains Mono', monospace" || got.Logo != "" {
+	if got.IsZero() || got.Theme != "dark" || got.Font != "'JetBrains Mono', monospace" || got.FontURL != "https://fonts.example/mono.css" || got.Logo != "" {
 		t.Errorf("theme+font: %+v", got)
 	}
 

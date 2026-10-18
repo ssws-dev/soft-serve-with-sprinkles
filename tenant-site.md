@@ -85,6 +85,9 @@ tenants:
       logo: "skin/natorinator/logo.svg"
       light: { accent: "#0f9d6e", surface: "#f6faf8", surface_alt: "#e2f3ec", info: "#0891b2" }
       dark:  { accent: "#00ff88", surface: "#0a0a0a", surface_alt: "#161616", info: "#00d4ff" }
+      theme: "dark"                                     # first visit opens dark, like the old site
+      font: "'JetBrains Mono', ui-monospace, 'Cascadia Code', 'Fira Code', Consolas, monospace"
+      font_url: "https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&display=swap"
     landing:
       repo: "natorinator/site"
       hide_repos: true        # flip to false when the first repo goes public

@@ -388,6 +388,7 @@ export const skinSchema = z.object({
   // First-visit color mode and a CSS font-family list for the whole UI.
   theme: z.enum(['light', 'dark']).optional(),
   font: z.string().optional(),
+  font_url: z.string().optional(),
 })
 export type Skin = z.infer<typeof skinSchema>
 

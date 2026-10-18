@@ -72,6 +72,27 @@ export function applyFont(skin: Skin | null | undefined) {
   else style.removeProperty(FONT_VAR)
 }
 
+/**
+ * applyFontURL makes sure the skin's font stylesheet is linked exactly once
+ * (the pre-paint script in index.html usually already did; the dev server
+ * relies on this). A skin without one removes any link a previous skin added.
+ */
+export function applyFontURL(skin: Skin | null | undefined) {
+  const links = Array.from(document.head.querySelectorAll<HTMLLinkElement>('link[data-skin-font]'))
+  const href = skin?.font_url
+  if (!href) {
+    for (const l of links) l.remove()
+    return
+  }
+  if (links.some((l) => l.getAttribute('href') === href)) return
+  for (const l of links) l.remove()
+  const link = document.createElement('link')
+  link.rel = 'stylesheet'
+  link.href = href
+  link.dataset.skinFont = ''
+  document.head.appendChild(link)
+}
+
 /** defaultTheme is the mode a visitor without a stored choice starts in. */
 export function defaultTheme(skin: Skin | null | undefined): 'light' | 'dark' {
   if (skin?.theme === 'dark' || skin?.theme === 'light') return skin.theme
