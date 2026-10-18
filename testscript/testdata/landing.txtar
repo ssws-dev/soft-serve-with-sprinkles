@@ -1,0 +1,94 @@
+# vi: set ft=conf
+
+# Tenant landing page: a Markdown file in one of the tenant's repos, served
+# from GET /api/v1/landing on the tenant host only, and advertised through
+# the tenant object in /api/v1/meta.
+
+# FIXME: don't skip windows
+[windows] skip 'curl makes github actions hang'
+
+cp config.yaml $DATA_PATH/config.yaml
+
+# start soft serve
+exec soft serve &
+# wait for SSH server to start
+ensureserverrunning SSH_PORT
+
+soft repo create example/site -d landing-repo
+soft repo create readme/site -d readme-landing
+soft repo create example/foo -d tenant-repo
+
+# before anything is pushed the landing is simply absent
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/api/v1/landing
+stderr '404'
+stdout 'no landing page'
+
+# push the landing file (explicit path) and a README (default lookup)
+git clone ssh://localhost:$SSH_PORT/example/site site
+mkdir ./site/docs
+mkfile ./site/docs/landing.md '# Welcome to Example\n\nSee [foo](/r/example/foo).'
+mkfile ./site/README.md '# not the landing'
+git -C site add -A
+git -C site commit -m 'landing'
+git -C site push origin HEAD
+
+git clone ssh://localhost:$SSH_PORT/readme/site rsite
+mkfile ./rsite/README.md '# Readme landing'
+git -C rsite add -A
+git -C rsite commit -m 'readme'
+git -C rsite push origin HEAD
+
+# the tenant host gets its landing file...
+curl -H 'Host: example.test' http://localhost:$HTTP_PORT/api/v1/landing
+stdout '"repo":"example/site"'
+stdout '"path":"docs/landing.md"'
+stdout '"ref":"master"'
+stdout 'Welcome to Example'
+! stdout 'not the landing'
+
+# ...and advertises it in meta, with the hide_repos flag
+curl -H 'Host: example.test' http://localhost:$HTTP_PORT/api/v1/meta
+stdout '"tenant":{"host":"example.test","prefix":"example/","landing":{"hide_repos":true}}'
+
+# a landing without a path falls back to the README lookup
+curl -H 'Host: readme.test' http://localhost:$HTTP_PORT/api/v1/landing
+stdout '"repo":"readme/site"'
+stdout '"path":"README.md"'
+stdout 'Readme landing'
+curl -H 'Host: readme.test' http://localhost:$HTTP_PORT/api/v1/meta
+stdout '"landing":{"hide_repos":false}'
+
+# the bare host and a tenant without a landing block have none
+curl -v http://localhost:$HTTP_PORT/api/v1/landing
+stderr '404'
+curl -v http://localhost:$HTTP_PORT/api/v1/meta
+! stdout 'landing'
+curl -v -H 'Host: plain.test' http://localhost:$HTTP_PORT/api/v1/landing
+stderr '404'
+
+# a private landing repo is no landing page for anonymous visitors
+soft repo private example/site true
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/api/v1/landing
+stderr '404'
+soft repo private example/site false
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/api/v1/landing
+stderr '200'
+
+# stop the server
+[windows] stopserver
+[windows] ! stderr .
+
+-- config.yaml --
+tenants:
+  - hosts: [example.test]
+    prefix: example/
+    landing:
+      repo: example/site
+      path: docs/landing.md
+      hide_repos: true
+  - hosts: [readme.test]
+    prefix: readme/
+    landing:
+      repo: readme/site
+  - hosts: [plain.test]
+    prefix: plain/

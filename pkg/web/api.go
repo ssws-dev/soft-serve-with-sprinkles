@@ -49,6 +49,7 @@ func APIController(_ context.Context, r *mux.Router) {
 
 	// Instance facts for the web UI chrome (server name from the config).
 	s.HandleFunc("/meta", apiMeta).Methods(http.MethodGet)
+	s.HandleFunc("/landing", apiLanding).Methods(http.MethodGet)
 
 	// Verb routes are registered before the bare repo route; the repo name is
 	// the greedy segment and ref/path/sha travel as query params so they may

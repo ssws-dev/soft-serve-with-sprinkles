@@ -268,7 +268,8 @@ For releases, run `make web` (or add a `.goreleaser.yml` pre-build hook) before 
   colors per color mode; see [Skinning](#skinning) below.
 - [x] **Phase 14** — **white-label lite**: one instance, several hostnames. A `tenants:` list maps
   a host to a repo-name prefix and a skin; that host wears the skin and sees only its prefix. URLs
-  keep the prefix. See [Tenants](#tenants-white-label-lite) below.
+  keep the prefix. A tenant can also show a landing page kept as a Markdown file in one of its
+  repos. See [Tenants](#tenants-white-label-lite) below.
 
 ---
 
@@ -351,6 +352,25 @@ What a request on `code.example.com` gets:
   home page roots its folder view at the prefix so there is no lonely `example/` folder to click
   through. Prefix-less URLs and per-tenant `http.public_url` (go-get import root, LFS hrefs, JWT
   issuer) are a possible follow-up, not part of this.
+- **A landing page, optionally.** For a project site that is "a pitch plus links to the repos"
+  rather than a full website, point the tenant at a Markdown file in one of its own repositories:
+
+  ```yaml
+      landing:
+        repo: "example/site"   # must be inside the prefix; a public repo, normally
+        path: "README.md"      # default: the repo's README, found like the repo page does
+        ref: "main"            # default: HEAD
+        hide_repos: false      # true: the landing links its repos itself, no list below
+  ```
+
+  The home page on that host renders the file (same renderer as READMEs: GitHub-flavored
+  Markdown, raw HTML escaped, `/r/example/foo` links stay in the app) above the repository list,
+  or instead of it with `hide_repos: true`. Editing the page is a push to that repo; nothing on
+  the server changes. `GET /api/v1/landing` returns `{repo, ref, path, content}` on the tenant
+  host and **404** everywhere else, or whenever the file cannot be read as the visitor (repo not
+  created yet, private repo and anonymous visitor, missing ref or file); the SPA then shows the
+  plain tenant home. `/api/v1/meta`'s tenant object carries `landing: {hide_repos}` when one is
+  configured.
 
 What it does **not** change — a tenant is a presentation boundary, not a security boundary:
 

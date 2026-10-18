@@ -67,6 +67,9 @@ func requestSkinConfig(r *http.Request) config.SkinConfig {
 type tenantMeta struct {
 	Host   string `json:"host"`
 	Prefix string `json:"prefix"`
+	// Landing is present when the tenant has a landing page to fetch from
+	// GET /api/v1/landing.
+	Landing *landingMeta `json:"landing,omitempty"`
 }
 
 // requestTenantMeta returns the meta object for the request's tenant, or nil.
@@ -75,7 +78,11 @@ func requestTenantMeta(r *http.Request) *tenantMeta {
 	if t == nil {
 		return nil
 	}
-	return &tenantMeta{Host: config.NormalizeHost(r.Host), Prefix: t.Prefix}
+	m := &tenantMeta{Host: config.NormalizeHost(r.Host), Prefix: t.Prefix}
+	if t.Landing != nil {
+		m.Landing = &landingMeta{HideRepos: t.Landing.HideRepos}
+	}
+	return m
 }
 
 // skinResolver builds the function the embedded SPA handler calls per

@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"strconv"
@@ -12,6 +13,7 @@ import (
 	"github.com/caarlos0/env/v11"
 	"github.com/charmbracelet/soft-serve/pkg/access"
 	"github.com/charmbracelet/soft-serve/pkg/sshutils"
+	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
 )
@@ -217,6 +219,31 @@ type TenantConfig struct {
 	// Skin is the look served on this tenant's hosts; same rules as the
 	// top-level skin.
 	Skin SkinConfig `env:"-" yaml:"skin"`
+
+	// Landing, when set, is a Markdown file in one of the tenant's own
+	// repositories that the web home page renders at the tenant root: a
+	// pitch plus links to the repos, living in git next to the code.
+	Landing *LandingConfig `env:"-" yaml:"landing"`
+}
+
+// LandingConfig points at the Markdown file a tenant shows on its home page.
+type LandingConfig struct {
+	// Repo is the repository holding the landing file. It must be inside the
+	// tenant's prefix; it need not exist yet (a missing repo or file is just
+	// "no landing page" at request time). Visitors who cannot read the repo
+	// see no landing page either, so it is normally a public one.
+	Repo string `env:"-" yaml:"repo"`
+
+	// Path is the file to render, relative to the repository root. Empty
+	// means the repository's README, found the same way the repo page does.
+	Path string `env:"-" yaml:"path"`
+
+	// Ref is the branch, tag or commit to read from; empty is HEAD.
+	Ref string `env:"-" yaml:"ref"`
+
+	// HideRepos drops the repository list from the tenant's home page, for a
+	// landing page that links to its repos itself.
+	HideRepos bool `env:"-" yaml:"hide_repos"`
 }
 
 // Allows reports whether a repository name belongs to this tenant. A nil
@@ -687,7 +714,42 @@ func (c *Config) validateTenants() error {
 		if err := t.Skin.validate(c, key+".skin"); err != nil {
 			return err
 		}
+		if err := t.Landing.validate(t, key+".landing"); err != nil {
+			return err
+		}
 	}
+	return nil
+}
+
+// validate normalizes a tenant's landing block: the repo is a sanitized name
+// inside the tenant's prefix and the path, if any, is a clean relative path.
+// A nil landing is fine. Idempotent.
+func (l *LandingConfig) validate(t *TenantConfig, key string) error {
+	if l == nil {
+		return nil
+	}
+	repo := utils.SanitizeRepo(strings.TrimSpace(l.Repo))
+	if repo == "" {
+		return fmt.Errorf("%s.repo: a repository inside %q is required", key, t.Prefix)
+	}
+	if err := utils.ValidateRepo(repo); err != nil {
+		return fmt.Errorf("%s.repo: %w", key, err)
+	}
+	if !t.Allows(repo) {
+		return fmt.Errorf("%s.repo: %q is outside this tenant's prefix %q", key, repo, t.Prefix)
+	}
+	l.Repo = repo
+
+	p := strings.TrimSpace(l.Path)
+	if p != "" {
+		clean := path.Clean(p)
+		if strings.HasPrefix(p, "/") || clean == "." || clean == ".." || strings.HasPrefix(clean, "../") {
+			return fmt.Errorf("%s.path: %q must be a path relative to the repository root", key, l.Path)
+		}
+		p = clean
+	}
+	l.Path = p
+	l.Ref = strings.TrimSpace(l.Ref)
 	return nil
 }
 

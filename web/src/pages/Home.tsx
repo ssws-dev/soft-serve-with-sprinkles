@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout'
-import { useInstanceMeta, useRepos } from '../lib/queries'
+import Markdown from '../components/Markdown'
+import { useInstanceMeta, useLanding, useRepos } from '../lib/queries'
 import type { RepoMeta } from '../lib/schemas'
 import { useFavorites } from '../lib/useFavorites'
 import { useKeyboardNav } from '../lib/useKeyboardNav'
@@ -201,8 +202,18 @@ export default function Home() {
   const q = (sp.get('q') ?? '').trim()
   const host = window.location.hostname || 'localhost'
 
+  // A tenant may have a landing page (a Markdown file in one of its repos)
+  // shown at its root, optionally instead of the repository list. If the
+  // file isn't there (yet), the page looks like any other tenant's.
+  const landingMeta = meta.data?.tenant?.landing
+  const landing = useLanding(Boolean(landingMeta))
+  const hasLanding = Boolean(landingMeta && landing.data)
+  // Don't flash the stock hero while the landing is still on its way.
+  const showHero = !hasLanding && !(landingMeta && landing.isPending)
+
   const all = repos.data?.repos ?? []
   const atRoot = path === root && !q
+  const showRepos = !(atRoot && hasLanding && landingMeta?.hide_repos)
   const { folders, repoCards } = useMemo(() => buildLevel(all, path), [all, path])
   const results = useMemo(
     () => (q ? all.filter((r) => r.name.toLowerCase().includes(q.toLowerCase())) : []),
@@ -223,6 +234,7 @@ export default function Home() {
 
   // Flat, ordered nav list matching DOM render order (favorites, folders, repos).
   const navItems = useMemo<NavItem[]>(() => {
+    if (!showRepos) return []
     if (q) {
       return results.map((r) => ({ kind: 'repo', key: r.name, link: `/r/${r.name}`, repo: r }))
     }
@@ -236,7 +248,7 @@ export default function Home() {
       items.push({ kind: 'repo', key: r.name, link: `/r/${r.name}`, repo: r })
     }
     return items
-  }, [q, results, favRepos, folders, repoCards, atRoot, favSet])
+  }, [showRepos, q, results, favRepos, folders, repoCards, atRoot, favSet])
 
   const setQuery = (v: string) => {
     const next = new URLSearchParams(sp)
@@ -312,7 +324,15 @@ export default function Home() {
 
   return (
     <Layout>
-      {atRoot && (
+      {atRoot && hasLanding && landing.data && (
+        <section
+          className="mb-8 rounded-2xl border border-black/5 bg-white/70 p-6 sm:p-8"
+          data-testid="landing"
+        >
+          <Markdown>{landing.data.content}</Markdown>
+        </section>
+      )}
+      {atRoot && showHero && (
         <section className="mb-8">
           <h1 className="text-3xl font-bold tracking-tight text-neutral-900 sm:text-4xl">
             Git, with{' '}
@@ -331,85 +351,90 @@ export default function Home() {
         </section>
       )}
 
-      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
-        <nav className="flex flex-wrap items-center gap-1 text-sm">
-          <Link to="/" className="font-semibold text-neutral-700 hover:text-raspberry">
-            Repositories
-          </Link>
-          {!q &&
-            segments.map((seg, i) => {
-              const sub = segments.slice(0, i + 1).join('/')
-              const isLast = i === segments.length - 1
-              return (
-                <span key={sub} className="flex items-center gap-1">
-                  <span className="text-neutral-300">/</span>
-                  {isLast ? (
-                    <span className="text-neutral-500">{seg}</span>
-                  ) : (
-                    <Link
-                      to={folderLink(fullPath(sub))}
-                      className="text-neutral-500 hover:text-raspberry"
-                    >
-                      {seg}
-                    </Link>
-                  )}
-                </span>
-              )
-            })}
-          {q && <span className="text-neutral-400">· search “{q}”</span>}
-        </nav>
-        <input
-          ref={searchRef}
-          type="search"
-          value={q}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search all repositories…  ( / )"
-          className="w-full rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm text-neutral-700 shadow-sm focus:border-raspberry focus:outline-none sm:w-72"
-        />
-      </div>
+      {showRepos && (
+        <>
+          <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+            <nav className="flex flex-wrap items-center gap-1 text-sm">
+              <Link to="/" className="font-semibold text-neutral-700 hover:text-raspberry">
+                Repositories
+              </Link>
+              {!q &&
+                segments.map((seg, i) => {
+                  const sub = segments.slice(0, i + 1).join('/')
+                  const isLast = i === segments.length - 1
+                  return (
+                    <span key={sub} className="flex items-center gap-1">
+                      <span className="text-neutral-300">/</span>
+                      {isLast ? (
+                        <span className="text-neutral-500">{seg}</span>
+                      ) : (
+                        <Link
+                          to={folderLink(fullPath(sub))}
+                          className="text-neutral-500 hover:text-raspberry"
+                        >
+                          {seg}
+                        </Link>
+                      )}
+                    </span>
+                  )
+                })}
+              {q && <span className="text-neutral-400">· search “{q}”</span>}
+            </nav>
+            <input
+              ref={searchRef}
+              type="search"
+              value={q}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search all repositories…  ( / )"
+              className="w-full rounded-lg border border-black/10 bg-white px-3 py-1.5 text-sm text-neutral-700 shadow-sm focus:border-raspberry focus:outline-none sm:w-72"
+            />
+          </div>
 
-      {repos.isLoading && <Spinner />}
-      {repos.error && <ErrorState message={(repos.error as Error).message} />}
+          {repos.isLoading && <Spinner />}
+          {repos.error && <ErrorState message={(repos.error as Error).message} />}
 
-      {repos.data && (
-        <div ref={gridRef}>
-          {q ? (
-            results.length === 0 ? (
-              <Empty>No repositories match “{q}”.</Empty>
-            ) : (
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                {navItems.map((it, i) => renderItem(it, i))}
-              </div>
-            )
-          ) : navItems.length === 0 ? (
-            <Empty>No repositories here.</Empty>
-          ) : (
-            <div className="space-y-8">
-              {favCount > 0 && (
-                <section>
-                  <h2 className="mb-3 flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wider text-neutral-500">
-                    <span className="text-raspberry">★</span> Favorites
-                  </h2>
+          {repos.data && (
+            <div ref={gridRef}>
+              {q ? (
+                results.length === 0 ? (
+                  <Empty>No repositories match “{q}”.</Empty>
+                ) : (
                   <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                    {navItems.slice(0, favCount).map((it, i) => renderItem(it, i))}
+                    {navItems.map((it, i) => renderItem(it, i))}
                   </div>
-                </section>
-              )}
-              {navItems.length > favCount && (
-                <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-                  {navItems.slice(favCount).map((it, i) => renderItem(it, favCount + i))}
+                )
+              ) : navItems.length === 0 ? (
+                <Empty>No repositories here.</Empty>
+              ) : (
+                <div className="space-y-8">
+                  {favCount > 0 && (
+                    <section>
+                      <h2 className="mb-3 flex items-center gap-1.5 text-sm font-semibold uppercase tracking-wider text-neutral-500">
+                        <span className="text-raspberry">★</span> Favorites
+                      </h2>
+                      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                        {navItems.slice(0, favCount).map((it, i) => renderItem(it, i))}
+                      </div>
+                    </section>
+                  )}
+                  {navItems.length > favCount && (
+                    <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+                      {navItems.slice(favCount).map((it, i) => renderItem(it, favCount + i))}
+                    </div>
+                  )}
                 </div>
               )}
             </div>
           )}
-        </div>
-      )}
 
-      <p className="mt-12 text-center text-xs text-neutral-300">
-        <span className="font-mono">j/k</span> move · <span className="font-mono">enter</span> open
-        · <span className="font-mono">/</span> search · <span className="font-mono">f</span>{' '}
-        favorite · <span className="font-mono">?</span> shortcuts
-      </p>
+          <p className="mt-12 text-center text-xs text-neutral-300">
+            <span className="font-mono">j/k</span> move · <span className="font-mono">enter</span>{' '}
+            open · <span className="font-mono">/</span> search ·{' '}
+            <span className="font-mono">f</span> favorite · <span className="font-mono">?</span>{' '}
+            shortcuts
+          </p>
+        </>
+      )}
 
       {showHelp && <HelpOverlay onClose={() => setShowHelp(false)} />}
     </Layout>

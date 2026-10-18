@@ -73,7 +73,9 @@ The full key list is in SPRINKLES.md under "Skinning".
 
 One container can also serve several white-labeled hostnames, each with its
 own skin and scoped to a repository-name prefix, through a `tenants:` list in
-`config.yaml` (YAML only). See SPRINKLES.md under "Tenants (white-label lite)".
+`config.yaml` (YAML only); a tenant can also show a landing page kept as a
+Markdown file in one of its repos. See SPRINKLES.md under "Tenants
+(white-label lite)".
 
 [docker]: https://hub.docker.com/r/charmcli/soft-serve
 [ghcr]: https://github.com/charmbracelet/soft-serve/pkgs/container/soft-serve

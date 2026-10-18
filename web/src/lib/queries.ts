@@ -15,6 +15,7 @@ import {
   reviewsSchema,
   wikiSchema,
   instanceMetaSchema,
+  landingSchema,
   epicsSchema,
   epicTimelineSchema,
   repoMetaSchema,
@@ -172,5 +173,16 @@ export function useInstanceMeta() {
     queryKey: ['instance-meta'],
     queryFn: () => apiGet('/meta', instanceMetaSchema),
     staleTime: Infinity,
+  })
+}
+
+/** The tenant's landing page source; only fetched when meta says there is one. */
+export function useLanding(enabled: boolean) {
+  return useQuery({
+    queryKey: ['landing'],
+    queryFn: () => apiGet('/landing', landingSchema),
+    enabled,
+    retry: false, // a 404 (file or repo not there yet) is a normal, expected outcome
+    staleTime: 5 * 60 * 1000,
   })
 }

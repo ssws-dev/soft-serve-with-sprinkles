@@ -396,6 +396,8 @@ export type Skin = z.infer<typeof skinSchema>
 export const tenantSchema = z.object({
   host: z.string(),
   prefix: z.string(),
+  // Present when the tenant has a landing page to fetch from /landing.
+  landing: z.object({ hide_repos: z.boolean() }).optional(),
 })
 export type Tenant = z.infer<typeof tenantSchema>
 
@@ -406,3 +408,11 @@ export const instanceMetaSchema = z.object({
   tenant: tenantSchema.optional(),
 })
 export type InstanceMeta = z.infer<typeof instanceMetaSchema>
+
+export const landingSchema = z.object({
+  repo: z.string(),
+  ref: z.string(),
+  path: z.string(),
+  content: z.string(),
+})
+export type Landing = z.infer<typeof landingSchema>

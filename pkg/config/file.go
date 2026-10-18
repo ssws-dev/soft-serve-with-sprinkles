@@ -186,6 +186,13 @@ statuses:
 #      logo: "skin/example/logo.svg"
 #      light: { accent: "#2563eb" }
 #      dark: { accent: "#60a5fa" }
+#    # Optional landing page: a Markdown file in one of the tenant's repos,
+#    # rendered at the tenant root above (or instead of) the repository list.
+#    landing:
+#      repo: "example/site"   # must be inside the prefix
+#      path: "README.md"      # default: the repo's README
+#      ref: "main"            # default: HEAD
+#      hide_repos: false      # true: the landing page links its repos itself
 
 # Additional admin keys.
 #initial_admin_keys:

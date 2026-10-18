@@ -29,12 +29,21 @@ const repos = [
   },
 ]
 
-/** Route each API call to its own body; the server filters repos per tenant. */
-function mockApi(meta: unknown, list: unknown[]) {
+/**
+ * Route each API call to its own body; the server filters repos per tenant.
+ * A landing of `null` answers /landing with the 404 the server sends when
+ * the file is not there.
+ */
+function mockApi(meta: unknown, list: unknown[], landing: unknown = null) {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
+      if (url.endsWith('/api/v1/landing')) {
+        return landing
+          ? new Response(JSON.stringify(landing), { status: 200 })
+          : new Response(JSON.stringify({ error: 'no landing page' }), { status: 404 })
+      }
       const body = url.endsWith('/api/v1/meta')
         ? meta
         : url.endsWith('/api/v1/repos')
@@ -43,6 +52,19 @@ function mockApi(meta: unknown, list: unknown[]) {
       return new Response(JSON.stringify(body), { status: 200 })
     }),
   )
+}
+
+const tenantWithLanding = (hide_repos: boolean) => ({
+  name: 'Soft Serve',
+  skin: {},
+  tenant: { host: 'code.example.test', prefix: 'example/', landing: { hide_repos } },
+})
+const landingPage = {
+  repo: 'example/site',
+  ref: 'main',
+  path: 'README.md',
+  content:
+    '# Welcome to Example\n\nStart with [foo](/r/example/foo) or [upstream](https://example.com).',
 }
 
 function renderHome(initial = '/') {
@@ -103,6 +125,47 @@ describe('Home on a tenant host', () => {
     expect(await screen.findByRole('heading', { name: 'deep' })).toBeTruthy()
     expect(screen.getByText('sub')).toBeTruthy()
     expect(screen.queryByText('example')).toBeNull()
+  })
+
+  it('renders the landing page above the repo tree', async () => {
+    mockApi(tenantWithLanding(false), repos, landingPage)
+    renderHome()
+    expect(await screen.findByRole('heading', { name: 'Welcome to Example' })).toBeTruthy()
+    // The stock hero gives way to the landing; the tree stays.
+    expect(screen.queryByText(/sprinkles/)).toBeNull()
+    expect(await screen.findByRole('heading', { name: 'foo' })).toBeTruthy()
+    expect(screen.getByRole('heading', { name: 'sub' })).toBeTruthy()
+    // Internal links are SPA links, external ones plain anchors.
+    expect(screen.getByRole('link', { name: 'foo' }).getAttribute('href')).toBe('/r/example/foo')
+    expect(screen.getByRole('link', { name: 'upstream' }).getAttribute('href')).toBe(
+      'https://example.com',
+    )
+  })
+
+  it('hides the repo tree when the landing asks to', async () => {
+    mockApi(tenantWithLanding(true), repos, landingPage)
+    renderHome()
+    expect(await screen.findByRole('heading', { name: 'Welcome to Example' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'foo' })).toBeNull()
+    expect(screen.queryByRole('searchbox')).toBeNull()
+    expect(screen.queryByText('Repositories')).toBeNull()
+  })
+
+  it('falls back to the plain tenant home when the landing file is missing', async () => {
+    mockApi(tenantWithLanding(true), repos, null)
+    renderHome()
+    expect(await screen.findByRole('heading', { name: 'foo' })).toBeTruthy()
+    expect(screen.queryByTestId('landing')).toBeNull()
+    expect(screen.getByText(/sprinkles/)).toBeTruthy()
+  })
+
+  it('never fetches a landing without one in meta', async () => {
+    mockApi({ name: 'Soft Serve', skin: {} }, repos, landingPage)
+    renderHome()
+    expect(await screen.findByRole('heading', { name: 'example' })).toBeTruthy()
+    expect(screen.queryByTestId('landing')).toBeNull()
+    const calls = (fetch as unknown as ReturnType<typeof vi.fn>).mock.calls.map((c) => String(c[0]))
+    expect(calls.some((u) => u.endsWith('/api/v1/landing'))).toBe(false)
   })
 
   it('keeps the full tree on the bare instance', async () => {
