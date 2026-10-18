@@ -58,6 +58,26 @@ export function applyPalette(skin: Skin | null | undefined, mode: 'light' | 'dar
   }
 }
 
+/** The font token index.css declares; a skin may replace the whole stack. */
+export const FONT_VAR = '--font-sans'
+
+/**
+ * applyFont sets (or clears) the skin's font-family on <html>. Same trick as
+ * the palette: an inline custom property beats the @theme default, and
+ * Tailwind's preflight and `font-sans` both read it.
+ */
+export function applyFont(skin: Skin | null | undefined) {
+  const style = document.documentElement.style
+  if (skin?.font) style.setProperty(FONT_VAR, skin.font)
+  else style.removeProperty(FONT_VAR)
+}
+
+/** defaultTheme is the mode a visitor without a stored choice starts in. */
+export function defaultTheme(skin: Skin | null | undefined): 'light' | 'dark' {
+  if (skin?.theme === 'dark' || skin?.theme === 'light') return skin.theme
+  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
+}
+
 /** useSkin returns the active skin: the inlined one, else the one from /meta. */
 export function useSkin(): Skin | null {
   const meta = useInstanceMeta()

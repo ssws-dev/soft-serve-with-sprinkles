@@ -156,3 +156,38 @@ func TestConfigFileTemplateMentionsSkin(t *testing.T) {
 		}
 	}
 }
+
+func TestSkinThemeAndFont(t *testing.T) {
+	is := is.New(t)
+	td := t.TempDir()
+	cfg := &Config{DataPath: td, Skin: SkinConfig{Theme: " Dark ", Font: " 'JetBrains Mono', ui-monospace, monospace "}}
+	is.NoErr(cfg.Validate())
+	is.Equal(cfg.Skin.Theme, "dark")                                     // normalized
+	is.Equal(cfg.Skin.Font, "'JetBrains Mono', ui-monospace, monospace") // trimmed
+	is.NoErr(cfg.Validate())                                             // idempotent
+
+	for name, skin := range map[string]SkinConfig{
+		"theme not a mode":   {Theme: "auto"},
+		"font with braces":   {Font: "monospace; } body { display: none"},
+		"font with url":      {Font: "url(http://x/y)"},
+		"font with script":   {Font: "</script><script>alert(1)</script>"},
+		"font too long":      {Font: strings.Repeat("a", 201)},
+		"tenant theme wrong": {},
+	} {
+		cfg := &Config{DataPath: td, Skin: skin}
+		if name == "tenant theme wrong" {
+			cfg = &Config{DataPath: td, Tenants: []TenantConfig{{Hosts: []string{"a.test"}, Prefix: "a/", Skin: SkinConfig{Theme: "night"}}}}
+		}
+		err := cfg.Validate()
+		want := "skin.theme"
+		if strings.HasPrefix(name, "font") {
+			want = "skin.font"
+		}
+		if name == "tenant theme wrong" {
+			want = "tenants[0].skin.theme"
+		}
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want error containing %q", name, err, want)
+		}
+	}
+}

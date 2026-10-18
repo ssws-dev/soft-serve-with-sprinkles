@@ -50,11 +50,15 @@ type Skin struct {
 	Favicon string            `json:"favicon,omitempty"`
 	Light   map[string]string `json:"light,omitempty"`
 	Dark    map[string]string `json:"dark,omitempty"`
+	// Theme is the first-visit color mode ("light"/"dark"); empty follows
+	// the OS. Font is a CSS font-family list for the whole UI.
+	Theme string `json:"theme,omitempty"`
+	Font  string `json:"font,omitempty"`
 }
 
 // IsZero reports whether the skin changes nothing from the stock look.
 func (s *Skin) IsZero() bool {
-	return s == nil || (s.Title == "" && s.Logo == "" && s.Favicon == "" && len(s.Light) == 0 && len(s.Dark) == 0)
+	return s == nil || (s.Title == "" && s.Logo == "" && s.Favicon == "" && len(s.Light) == 0 && len(s.Dark) == 0 && s.Theme == "" && s.Font == "")
 }
 
 // skinMarker is where index.html wants the skin script: early in <head>, so

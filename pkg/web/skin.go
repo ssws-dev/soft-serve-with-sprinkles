@@ -55,7 +55,7 @@ func requestSkin(r *http.Request) *webui.Skin {
 // color feeds. The variable names are the ones index.css declares under
 // @theme; the dark block there is overridden the same way for dark mode.
 func skinOf(sc config.SkinConfig) *webui.Skin {
-	s := &webui.Skin{Title: sc.Title}
+	s := &webui.Skin{Title: sc.Title, Theme: sc.Theme, Font: sc.Font}
 	if sc.Logo != "" {
 		s.Logo = skinLogoPath
 	}

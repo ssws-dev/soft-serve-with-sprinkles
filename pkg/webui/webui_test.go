@@ -120,7 +120,7 @@ func TestSkinIsZero(t *testing.T) {
 	if !(&Skin{}).IsZero() || !(*Skin)(nil).IsZero() {
 		t.Error("empty skin should be zero")
 	}
-	for _, s := range []*Skin{{Title: "x"}, {Logo: "/l"}, {Favicon: "/f"}, {Light: map[string]string{"a": "b"}}, {Dark: map[string]string{"a": "b"}}} {
+	for _, s := range []*Skin{{Title: "x"}, {Logo: "/l"}, {Favicon: "/f"}, {Light: map[string]string{"a": "b"}}, {Dark: map[string]string{"a": "b"}}, {Theme: "dark"}, {Font: "monospace"}} {
 		if s.IsZero() {
 			t.Errorf("%+v should not be zero", s)
 		}
@@ -164,5 +164,18 @@ func TestHandler_SkinPerRequest(t *testing.T) {
 	// Second request for the same tenant hits the cache and is identical.
 	if body("a.test") != body("a.test") {
 		t.Error("cached page differs between requests")
+	}
+}
+
+// The inlined script is JSON: a font (or title) can never close the script
+// tag, whatever the config validation let through.
+func TestInjectSkin_EscapesScriptClose(t *testing.T) {
+	html := []byte("<head><!--skin--></head>")
+	out := string(injectSkin(html, &Skin{Font: "x</script><script>alert(1)", Theme: "dark"}))
+	if strings.Count(out, "</script>") != 1 || !strings.Contains(out, `\u003c/script`) {
+		t.Errorf("unsafe injection: %s", out)
+	}
+	if !strings.Contains(out, `"theme":"dark"`) {
+		t.Errorf("theme missing: %s", out)
 	}
 }

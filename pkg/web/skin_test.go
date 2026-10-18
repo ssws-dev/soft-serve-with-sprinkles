@@ -164,6 +164,14 @@ func TestSkinFromConfig(t *testing.T) {
 		}
 	}
 
+	// Theme and font pass straight through and make the skin non-zero on
+	// their own.
+	cfg = &config.Config{Skin: config.SkinConfig{Theme: "dark", Font: "'JetBrains Mono', monospace"}}
+	got = skinFromConfig(cfg)
+	if got.IsZero() || got.Theme != "dark" || got.Font != "'JetBrains Mono', monospace" || got.Logo != "" {
+		t.Errorf("theme+font: %+v", got)
+	}
+
 	// Favicon only, no logo: the favicon URL is set, the logo is not.
 	cfg = &config.Config{Skin: config.SkinConfig{Favicon: "/data/icon.ico"}}
 	got = skinFromConfig(cfg)

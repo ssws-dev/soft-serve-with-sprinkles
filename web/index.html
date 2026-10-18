@@ -11,24 +11,32 @@
     />
     <title>Soft Serve with Sprinkles</title>
     <script>
-      // Set the theme before first paint to avoid a light flash in dark mode.
+      // Set the theme before first paint to avoid a light flash in dark mode:
+      // the visitor's own choice, else the skin's first-visit mode, else the
+      // OS preference. The server swaps the skin comment marker above for a
+      // window.__SKIN__ script when a skin is set (see pkg/webui); the React
+      // app takes over from src/lib/skin.ts.
+      var s
+      try {
+        s = window.__SKIN__
+      } catch (e) {}
       try {
         var t = localStorage.getItem('theme')
         document.documentElement.dataset.theme =
           t === 'dark' || t === 'light'
             ? t
-            : matchMedia('(prefers-color-scheme: dark)').matches
-              ? 'dark'
-              : 'light'
+            : s && (s.theme === 'dark' || s.theme === 'light')
+              ? s.theme
+              : matchMedia('(prefers-color-scheme: dark)').matches
+                ? 'dark'
+                : 'light'
       } catch (e) {}
-      // Wear the instance skin before first paint, too. The server swaps the
-      // skin comment marker above for a window.__SKIN__ script when one is
-      // set (see pkg/webui); the React app takes over from src/lib/skin.ts.
+      // Wear the instance skin before first paint, too.
       try {
-        var s = window.__SKIN__
         if (s) {
           var pal = s[document.documentElement.dataset.theme]
           for (var k in pal) document.documentElement.style.setProperty(k, pal[k])
+          if (s.font) document.documentElement.style.setProperty('--font-sans', s.font)
           if (s.title) document.title = s.title
           if (s.favicon) {
             var icon = document.querySelector('link[rel="icon"]')

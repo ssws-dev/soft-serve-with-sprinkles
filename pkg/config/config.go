@@ -199,6 +199,16 @@ type SkinConfig struct {
 
 	// Dark is the palette for dark mode.
 	Dark SkinPalette `envPrefix:"DARK_" yaml:"dark"`
+
+	// Theme is the color mode a first-time visitor gets ("light" or "dark")
+	// instead of following their OS preference. Their own toggle still wins
+	// once used. Empty keeps the OS preference.
+	Theme string `env:"THEME" yaml:"theme"`
+
+	// Font is a CSS font-family list for the whole UI, e.g.
+	// "'JetBrains Mono', ui-monospace, monospace". Family names, commas,
+	// quotes and hyphens only. Empty keeps the stock sans-serif stack.
+	Font string `env:"FONT" yaml:"font"`
 }
 
 // TenantConfig is one white-labeled view of the instance ("white-label
@@ -625,6 +635,13 @@ func (c *Config) Validate() error {
 // skinColorRe matches the CSS hex colors a skin palette accepts.
 var skinColorRe = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
 
+// skinFontRe is the whole of what a skin font-family list may contain: family
+// names (letters, digits, spaces, hyphens, underscores), commas, and single or
+// double quotes. No braces, semicolons, parentheses or angle brackets, so the
+// value can go straight into a CSS custom property and into the inlined
+// window.__SKIN__ script.
+var skinFontRe = regexp.MustCompile(`^[A-Za-z0-9 ,'"_-]+$`)
+
 // SkinImageTypes maps the file extensions a skin logo/favicon may have to the
 // Content-Type they are served with. Anything else is refused at config time
 // so the HTTP handler never has to sniff.
@@ -660,6 +677,15 @@ func (s *SkinConfig) validate(c *Config, key string) error {
 				return fmt.Errorf("%s.%s.%s: invalid color %q (want #rgb or #rrggbb)", key, mode.name, f.key, f.val)
 			}
 		}
+	}
+
+	s.Theme = strings.ToLower(strings.TrimSpace(s.Theme))
+	if s.Theme != "" && s.Theme != "light" && s.Theme != "dark" {
+		return fmt.Errorf("%s.theme: %q is not \"light\" or \"dark\"", key, s.Theme)
+	}
+	s.Font = strings.TrimSpace(s.Font)
+	if s.Font != "" && (len(s.Font) > 200 || !skinFontRe.MatchString(s.Font)) {
+		return fmt.Errorf("%s.font: %q must be a CSS font-family list (family names, commas and quotes only, at most 200 characters)", key, s.Font)
 	}
 
 	var err error

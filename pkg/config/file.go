@@ -174,7 +174,8 @@ statuses:
 #    surface_alt: "#271d12"
 #    ok: "#9ed36e"
 #    info: "#6fb3e8"
-
+#  theme: "dark"                       # first-visit color mode; default: OS preference
+#  font: "'JetBrains Mono', monospace" # CSS font-family for the UI; default: Inter / sans
 # White-label lite: requests on these hostnames wear the tenant's skin and see
 # only the repositories under its name prefix (URLs keep the prefix). Users,
 # keys and admins stay instance-wide. YAML only; no environment form.
