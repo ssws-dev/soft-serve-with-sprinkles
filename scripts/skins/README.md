@@ -13,3 +13,7 @@ skin:
 ```
 
 See the "Skinning" section in `SPRINKLES.md` for the colors.
+
+Tenants (`tenants:` in config.yaml) get a subdirectory each, so instance and
+tenant files do not collide: `code-public/natorinator/logo.svg` is referenced as
+`skin/natorinator/logo.svg` from that tenant's `skin:` block. See `tenant-site.md`.

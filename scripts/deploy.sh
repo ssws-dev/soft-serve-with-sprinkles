@@ -29,6 +29,9 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# This repo has its own go.mod; a go.work in a parent directory (e.g.
+# ~/code/smithy/go.work) would otherwise make `go build` refuse to run.
+export GOWORK=off
 cd "$ROOT"
 
 DROPIN=/etc/systemd/system/soft-serve.service.d/sprinkles.conf

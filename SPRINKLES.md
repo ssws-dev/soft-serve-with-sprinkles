@@ -372,6 +372,10 @@ What a request on `code.example.com` gets:
   plain tenant home. `/api/v1/meta`'s tenant object carries `landing: {hide_repos}` when one is
   configured.
 
+The operator's checklist for standing one up (landing repo, skin files, config block, front door,
+DNS, verification, rollback) is [tenant-site.md](tenant-site.md), with natorinator.com worked
+through.
+
 What it does **not** change — a tenant is a presentation boundary, not a security boundary:
 
 - Users, SSH keys, admins, collaborators and access tokens are instance-wide. Anyone may open any
