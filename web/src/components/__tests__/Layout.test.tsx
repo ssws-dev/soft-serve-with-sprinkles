@@ -102,6 +102,17 @@ describe('Layout skin', () => {
     expect(screen.getAllByText('Middlefork Code')).toHaveLength(1)
   })
 
+  it('never shows the bare instance name on a tenant host', async () => {
+    mockMeta({
+      name: 'Middle Fork',
+      skin: { title: 'natorinator' },
+      tenant: { host: 'natorinator.com', prefix: 'natorinator/' },
+    })
+    renderLayout()
+    await waitFor(() => expect(document.title).toBe('natorinator'))
+    expect(screen.queryByText('Middle Fork')).toBeNull()
+  })
+
   it('prefers the server-inlined skin over /meta', async () => {
     window.__SKIN__ = { title: 'Inlined', light: { '--color-pistachio': '#0f0' } }
     mockMeta({ name: 'Soft Serve', skin: { title: 'From Meta' } })

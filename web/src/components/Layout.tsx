@@ -21,8 +21,14 @@ export default function Layout({ children }: { children: ReactNode }) {
   // otherwise it's the stock two-tone "Soft Serve with Sprinkles".
   const title = skin?.title || DEFAULT_TITLE
   const logo = skin?.logo || DEFAULT_LOGO
+  // The name chip is the instance's own name (config `name:`). On a
+  // white-labeled host that name belongs to the bare instance, not to the
+  // tenant the visitor sees, so it stays off there.
   const instanceName =
-    meta.data && meta.data.name !== DEFAULT_INSTANCE_NAME && meta.data.name !== title
+    meta.data &&
+    !meta.data.tenant &&
+    meta.data.name !== DEFAULT_INSTANCE_NAME &&
+    meta.data.name !== title
       ? meta.data.name
       : undefined
 
