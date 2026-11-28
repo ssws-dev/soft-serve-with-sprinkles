@@ -3,13 +3,13 @@ package testscript
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"io"
 	"math/rand"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"os/exec"
@@ -24,6 +24,7 @@ import (
 	"github.com/charmbracelet/soft-serve/pkg/config"
 	"github.com/charmbracelet/soft-serve/pkg/db"
 	"github.com/charmbracelet/soft-serve/pkg/test"
+	"github.com/google/uuid"
 	"github.com/rogpeppe/go-internal/testscript"
 	"github.com/spf13/cobra"
 	"golang.org/x/crypto/ssh"
@@ -38,9 +39,9 @@ func PrepareBuildCommand(binPath string) *exec.Cmd {
 	_, disableRaceSet := os.LookupEnv("SOFT_SERVE_DISABLE_RACE_CHECKS")
 	if disableRaceSet {
 		// don't add the -race flag
-		return exec.Command("go", "build", "-cover", "-o", binPath, filepath.Join("..", "cmd", "soft")) //nolint:noctx
+		return exec.Command("go", "build", "-tags", "ssrftesthook", "-cover", "-o", binPath, filepath.Join("..", "cmd", "soft")) //nolint:noctx
 	}
-	return exec.Command("go", "build", "-race", "-cover", "-o", binPath, filepath.Join("..", "cmd", "soft")) //nolint:noctx
+	return exec.Command("go", "build", "-tags", "ssrftesthook", "-race", "-cover", "-o", binPath, filepath.Join("..", "cmd", "soft")) //nolint:noctx
 }
 
 func TestMain(m *testing.M) {
@@ -141,6 +142,17 @@ func TestScript(t *testing.T) {
 			e.Setenv("ATTACKER_AUTHORIZED_KEY", attacker.AuthorizedKey())
 			e.Setenv("SSH_KNOWN_HOSTS_FILE", filepath.Join(t.TempDir(), "known_hosts"))
 			e.Setenv("SSH_KNOWN_CONFIG_FILE", filepath.Join(t.TempDir(), "config"))
+
+			// A webhook receiver on loopback, so no script needs a service on
+			// the internet. The server is built with -tags ssrftesthook and
+			// lets this one address through its SSRF checks (pkg/ssrf).
+			hooks := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				io.Copy(io.Discard, r.Body) //nolint:errcheck
+				w.WriteHeader(http.StatusOK)
+			}))
+			e.Defer(hooks.Close)
+			e.Setenv("WEBHOOK_RECEIVER", hooks.URL)
+			e.Setenv("SOFT_SERVE_SSRF_TEST_ALLOW", strings.TrimPrefix(hooks.URL, "http://"))
 
 			// This is used to set up test specific configuration and http endpoints
 			e.Setenv("SOFT_SERVE_TESTRUN", "1")
@@ -421,27 +433,17 @@ func cmdEnvfile(ts *testscript.TestScript, neg bool, args []string) {
 	}
 }
 
+// cmdNewWebhook sets the named variable to a fresh URL on the test's own
+// webhook receiver (see Setup). It used to ask webhook.site for one, which
+// made the suite fail whenever that service rate-limited the caller.
 func cmdNewWebhook(ts *testscript.TestScript, neg bool, args []string) {
-	type webhookSite struct {
-		UUID string `json:"uuid"`
-	}
-
 	if len(args) != 1 {
 		ts.Fatalf("usage: new-webhook <env-name>")
 	}
-
-	const whSite = "https://webhook.site"
-	req, err := http.NewRequest(http.MethodPost, whSite+"/token", nil) //nolint:noctx
-	check(ts, err, neg)
-
-	resp, err := http.DefaultClient.Do(req)
-	check(ts, err, neg)
-
-	defer resp.Body.Close()
-	var site webhookSite
-	check(ts, json.NewDecoder(resp.Body).Decode(&site), neg)
-
-	ts.Setenv(args[0], whSite+"/"+site.UUID)
+	if neg {
+		ts.Fatalf("new-webhook cannot be negated")
+	}
+	ts.Setenv(args[0], ts.Getenv("WEBHOOK_RECEIVER")+"/"+uuid.NewString())
 }
 
 func cmdCurl(ts *testscript.TestScript, neg bool, args []string) {

@@ -22,6 +22,11 @@ var (
 	ErrInvalidURL = errors.New("invalid URL")
 )
 
+// testAllow, when set, reports whether a host:port is exempt from the checks
+// below. It is nil in every build except one made with -tags ssrftesthook
+// (see testhook.go), which only the script tests do.
+var testAllow func(hostport string) bool
+
 // NewSecureClient returns an HTTP client with SSRF protection.
 // It validates resolved IPs at dial time to block connections to private
 // and internal networks. Hostnames are resolved and the validated IP is
@@ -36,6 +41,9 @@ func NewSecureClient() *http.Client {
 				host, port, err := net.SplitHostPort(addr)
 				if err != nil {
 					return nil, err //nolint:wrapcheck
+				}
+				if testAllow != nil && testAllow(addr) {
+					return (&net.Dialer{Timeout: 10 * time.Second}).DialContext(ctx, network, addr) //nolint:wrapcheck
 				}
 
 				ip := net.ParseIP(host)
@@ -161,6 +169,10 @@ func ValidateURL(rawURL string) error {
 	hostname := u.Hostname()
 	if hostname == "" {
 		return fmt.Errorf("%w: missing hostname", ErrInvalidURL)
+	}
+
+	if testAllow != nil && testAllow(u.Host) {
+		return nil
 	}
 
 	if isLocalhost(hostname) {
