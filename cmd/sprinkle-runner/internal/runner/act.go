@@ -30,6 +30,10 @@ type ActExecutor struct {
 	ExtraFlags []string
 	// TmpDir hosts per-run scratch checkouts (default os.TempDir()).
 	TmpDir string
+	// LockDir holds the workflow-name locks (see namelock.go). Runners that
+	// share a Docker daemon must share this directory. Empty means
+	// TmpDir/locks, which covers this process only.
+	LockDir string
 }
 
 func (e *ActExecutor) cloneURL(repo string) (string, error) {
@@ -126,6 +130,24 @@ func (e *ActExecutor) Execute(ctx context.Context, job Job, logw io.Writer) (int
 		fmt.Fprintf(logw, "sprinkle-runner: %s@%s has no workflows, skipping\n", job.Repo, job.SHA[:8])
 		return 0, nil
 	}
+
+	names, err := workflowNames(filepath.Join(src, ".github", "workflows"))
+	if err != nil {
+		return 0, err
+	}
+	lockDir := e.LockDir
+	if lockDir == "" {
+		tmp := e.TmpDir
+		if tmp == "" {
+			tmp = os.TempDir()
+		}
+		lockDir = filepath.Join(tmp, "locks")
+	}
+	unlock, err := lockWorkflowNames(ctx, lockDir, names, logw)
+	if err != nil {
+		return 0, err
+	}
+	defer unlock()
 
 	payload, err := job.EventPayload()
 	if err != nil {

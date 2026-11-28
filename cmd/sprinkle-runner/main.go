@@ -70,6 +70,7 @@ func main() {
 		queueSize     = flag.Int("queue", envOrInt("SPRINKLE_QUEUE", 64), "pending-job queue bound")
 		keepRuns      = flag.Int("keep", envOrInt("SPRINKLE_KEEP", 20), "run dirs retained per repo")
 		allow         = flag.String("allow", envOr("SPRINKLE_ALLOW", ""), "comma-separated repo allowlist (empty allows all)")
+		lockDir       = flag.String("lock-dir", envOr("SPRINKLE_LOCK_DIR", ""), "directory for workflow-name locks; runners sharing a Docker daemon must share it (default <workdir>/locks)")
 		actBin        = flag.String("act", envOr("SPRINKLE_ACT", "act"), "act binary")
 		actImage      = flag.String("act-image", envOr("SPRINKLE_ACT_IMAGE", "ghcr.io/catthehacker/ubuntu:act-latest"), "runner image for ubuntu-latest")
 		actFlags      = flag.String("act-flags", envOr("SPRINKLE_ACT_FLAGS", ""), "extra act flags, space-separated (e.g. --pull=false)")
@@ -103,6 +104,9 @@ func main() {
 		}
 	}
 
+	if *lockDir == "" {
+		*lockDir = filepath.Join(*workdir, "locks")
+	}
 	exec := &runner.ActExecutor{
 		CloneURL:   *cloneURL,
 		CloneToken: *cloneToken,
@@ -110,6 +114,7 @@ func main() {
 		ActImage:   *actImage,
 		ExtraFlags: strings.Fields(*actFlags),
 		TmpDir:     filepath.Join(*workdir, "tmp"),
+		LockDir:    *lockDir,
 	}
 	var reporter runner.Reporter = runner.NopReporter{}
 	if *apiURL != "" {

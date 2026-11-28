@@ -414,6 +414,16 @@ collide). A worker that draws a busy repo parks the job with that repo's
 running worker and takes the next one, so a burst for one repo — a tag mirror
 push queues one run per tag — does not idle the other workers. Before
 2026-10-15 there was no such lock and live configs pinned `-concurrency 1`.
+
+The per-repo lock is not the whole story. act names a job's container after
+the workflow and the job and nothing else, so two **different** repos that
+both have a workflow `ci` with a job `test` want the same container; run
+together, one run's cleanup removes the other's ("No such container",
+"volume is in use"). A run therefore also holds a lock per workflow name
+while act runs, and a run that shares a name waits and says so in its log.
+The locks are flock files in `-lock-dir` (default `<workdir>/locks`). **Two
+runners on one Docker daemon must be given the same `-lock-dir`**, or they
+cannot see each other.
 Trigger it from the same global hook, minus the systemd-run:
 
 ```bash
