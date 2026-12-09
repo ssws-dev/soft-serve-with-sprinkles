@@ -424,6 +424,27 @@ while act runs, and a run that shares a name waits and says so in its log.
 The locks are flock files in `-lock-dir` (default `<workdir>/locks`). **Two
 runners on one Docker daemon must be given the same `-lock-dir`**, or they
 cannot see each other.
+
+**Artifacts** are off by default. With `-artifacts` (`SPRINKLE_ARTIFACTS=1`)
+each run starts act's artifact server on its own free port, pointed at
+`<run dir>/artifacts`, so `actions/upload-artifact` works in a workflow: the
+run page lists what was uploaded and
+`GET /runs/{repo}/{run}/artifacts/{name}.zip` downloads it. This is what
+makes a red visual-regression or e2e run debuggable from the browser
+(upload the diff images or traces under `if: failure()`).
+
+- Artifacts live in the run dir, so `-keep` prunes them with the run. There
+  is no size cap: a workflow that uploads a lot fills the disk 20 runs at a
+  time.
+- They are served as attachments with `nosniff`, never rendered inline, and
+  carry no more auth than the run pages do. Don't upload secrets.
+- act's server listens on the host for the length of the run and takes
+  uploads without auth. `-artifact-addr` (`SPRINKLE_ARTIFACT_ADDR`) pins the
+  address it binds and advertises to job containers, e.g. the Docker bridge
+  IP; the default is act's (the host's outbound IP).
+- Without `-artifacts`, an `upload-artifact` step fails. A workflow that must
+  run on both kinds of runner wants `continue-on-error: true` on it.
+
 Trigger it from the same global hook, minus the systemd-run:
 
 ```bash

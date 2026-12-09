@@ -48,6 +48,15 @@ func envOrInt(key string, def int) int {
 	return def
 }
 
+func envOrBool(key string, def bool) bool {
+	if v := os.Getenv(key); v != "" {
+		if b, err := strconv.ParseBool(v); err == nil {
+			return b
+		}
+	}
+	return def
+}
+
 func defaultWorkdir() string {
 	if s := os.Getenv("XDG_STATE_HOME"); s != "" {
 		return filepath.Join(s, "sprinkle-runner")
@@ -70,6 +79,8 @@ func main() {
 		queueSize     = flag.Int("queue", envOrInt("SPRINKLE_QUEUE", 64), "pending-job queue bound")
 		keepRuns      = flag.Int("keep", envOrInt("SPRINKLE_KEEP", 20), "run dirs retained per repo")
 		allow         = flag.String("allow", envOr("SPRINKLE_ALLOW", ""), "comma-separated repo allowlist (empty allows all)")
+		artifacts     = flag.Bool("artifacts", envOrBool("SPRINKLE_ARTIFACTS", false), "keep files uploaded with actions/upload-artifact in the run dir and link them from the run page")
+		artifactAddr  = flag.String("artifact-addr", envOr("SPRINKLE_ARTIFACT_ADDR", ""), "address act's artifact server binds and advertises to job containers (default: act's choice, the host's outbound IP)")
 		lockDir       = flag.String("lock-dir", envOr("SPRINKLE_LOCK_DIR", ""), "directory for workflow-name locks; runners sharing a Docker daemon must share it (default <workdir>/locks)")
 		actBin        = flag.String("act", envOr("SPRINKLE_ACT", "act"), "act binary")
 		actImage      = flag.String("act-image", envOr("SPRINKLE_ACT_IMAGE", "ghcr.io/catthehacker/ubuntu:act-latest"), "runner image for ubuntu-latest")
@@ -108,13 +119,14 @@ func main() {
 		*lockDir = filepath.Join(*workdir, "locks")
 	}
 	exec := &runner.ActExecutor{
-		CloneURL:   *cloneURL,
-		CloneToken: *cloneToken,
-		ActBin:     *actBin,
-		ActImage:   *actImage,
-		ExtraFlags: strings.Fields(*actFlags),
-		TmpDir:     filepath.Join(*workdir, "tmp"),
-		LockDir:    *lockDir,
+		CloneURL:     *cloneURL,
+		CloneToken:   *cloneToken,
+		ActBin:       *actBin,
+		ActImage:     *actImage,
+		ExtraFlags:   strings.Fields(*actFlags),
+		ArtifactAddr: *artifactAddr,
+		TmpDir:       filepath.Join(*workdir, "tmp"),
+		LockDir:      *lockDir,
 	}
 	var reporter runner.Reporter = runner.NopReporter{}
 	if *apiURL != "" {
@@ -139,6 +151,7 @@ func main() {
 		Concurrency: *concurrency,
 		QueueSize:   *queueSize,
 		KeepRuns:    *keepRuns,
+		Artifacts:   *artifacts,
 		Allowlist:   allowlist,
 	}, exec, reporter, logger)
 
@@ -160,7 +173,8 @@ func main() {
 	}
 	go func() {
 		logger.Info("sprinkle-runner listening", "addr", *listen,
-			"workdir", *workdir, "concurrency", *concurrency, "repos", len(allowlist))
+			"workdir", *workdir, "concurrency", *concurrency, "repos", len(allowlist),
+			"artifacts", *artifacts)
 		if err := httpSrv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			logger.Error("http server", "err", err)
 			stop()

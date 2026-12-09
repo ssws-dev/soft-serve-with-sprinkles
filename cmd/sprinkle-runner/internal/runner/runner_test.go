@@ -34,7 +34,7 @@ type fakeExecutor struct {
 	executed   []Job
 }
 
-func (f *fakeExecutor) Execute(_ context.Context, job Job, logw io.Writer) (int, error) {
+func (f *fakeExecutor) Execute(_ context.Context, job Job, env RunEnv, logw io.Writer) (int, error) {
 	cur := atomic.AddInt32(&f.running, 1)
 	for {
 		max := atomic.LoadInt32(&f.maxRunning)

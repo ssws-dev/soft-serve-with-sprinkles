@@ -74,7 +74,16 @@ func (j Job) Validate() error {
 // job's exit code; err is reserved for failures to run at all (clone errors,
 // missing binaries), not failing workflows.
 type Executor interface {
-	Execute(ctx context.Context, job Job, logw io.Writer) (exitCode int, err error)
+	Execute(ctx context.Context, job Job, env RunEnv, logw io.Writer) (exitCode int, err error)
+}
+
+// RunEnv is what the Runner hands an Executor about the run it is part of,
+// beyond the job itself.
+type RunEnv struct {
+	// ArtifactDir, when non-empty, is an existing directory inside the run
+	// dir where the executor should store whatever the workflows upload with
+	// actions/upload-artifact. Empty means artifacts are disabled.
+	ArtifactDir string
 }
 
 // Reporter receives run state transitions (pending, then one of
@@ -105,6 +114,7 @@ type Config struct {
 	Concurrency int      // parallel workers across repos (default 2); one repo never runs twice at once
 	QueueSize   int      // pending-job bound (default 64)
 	KeepRuns    int      // retained run dirs per repo (default 20)
+	Artifacts   bool     // keep workflow artifacts in the run dir and serve them from the run page
 	Allowlist   []string // repos allowed to build; empty allows all
 }
 
@@ -282,7 +292,22 @@ func (r *Runner) runOne(ctx context.Context, job Job) {
 	r.logger.Info("run started", "repo", job.Repo, "ref", job.Ref, "sha", job.SHA[:8], "dir", dir)
 	r.reporter.Report(ctx, job, runID, "pending", "act: workflows running")
 
-	code, execErr := r.exec.Execute(ctx, job, logf)
+	var env RunEnv
+	if r.cfg.Artifacts {
+		artDir := filepath.Join(dir, artifactsDirName)
+		if err := os.Mkdir(artDir, 0o755); err != nil {
+			// Not worth failing the run over: it just runs without artifacts.
+			r.logger.Error("create artifact dir", "dir", artDir, "err", err)
+		} else {
+			env.ArtifactDir = artDir
+		}
+	}
+
+	code, execErr := r.exec.Execute(ctx, job, env, logf)
+	if env.ArtifactDir != "" && len(listArtifactFiles(env.ArtifactDir)) == 0 {
+		// Nothing was uploaded; don't leave empty scaffolding in every run dir.
+		os.RemoveAll(env.ArtifactDir) //nolint:errcheck
+	}
 	res := Result{
 		Job:        job,
 		ExitCode:   code,

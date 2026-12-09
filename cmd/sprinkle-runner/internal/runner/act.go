@@ -5,10 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -30,6 +32,10 @@ type ActExecutor struct {
 	ExtraFlags []string
 	// TmpDir hosts per-run scratch checkouts (default os.TempDir()).
 	TmpDir string
+	// ArtifactAddr is the address act's artifact server binds and advertises
+	// to job containers. Empty leaves act's default (the host's outbound IP).
+	// Only used for runs that have an artifact dir.
+	ArtifactAddr string
 	// LockDir holds the workflow-name locks (see namelock.go). Runners that
 	// share a Docker daemon must share this directory. Empty means
 	// TmpDir/locks, which covers this process only.
@@ -102,9 +108,39 @@ func checkoutWorkspace(ctx context.Context, src, cloneURL string, job Job, logw 
 	return nil
 }
 
+// artifactArgs returns the act flags that start its artifact server for one
+// run, storing uploads in dir. Each run gets its own port: act's default is
+// fixed, and runs of different repos overlap.
+func (e *ActExecutor) artifactArgs(dir string) ([]string, error) {
+	port, err := freePort()
+	if err != nil {
+		return nil, fmt.Errorf("pick artifact server port: %w", err)
+	}
+	args := []string{
+		"--artifact-server-path", dir,
+		"--artifact-server-port", strconv.Itoa(port),
+	}
+	if e.ArtifactAddr != "" {
+		args = append(args, "--artifact-server-addr", e.ArtifactAddr)
+	}
+	return args, nil
+}
+
+// freePort asks the kernel for an unused TCP port. The listener is closed
+// before act binds it, so another process could take it in between; act then
+// fails to start and the run reports an error rather than a wrong result.
+func freePort() (int, error) {
+	l, err := net.Listen("tcp", ":0")
+	if err != nil {
+		return 0, err
+	}
+	defer l.Close() //nolint:errcheck
+	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
 // Execute implements Executor. The returned exit code is act's (non-zero when
 // a workflow fails); err means the run itself couldn't happen.
-func (e *ActExecutor) Execute(ctx context.Context, job Job, logw io.Writer) (int, error) {
+func (e *ActExecutor) Execute(ctx context.Context, job Job, env RunEnv, logw io.Writer) (int, error) {
 	cloneURL, err := e.cloneURL(job.Repo)
 	if err != nil {
 		return 0, err
@@ -169,6 +205,15 @@ func (e *ActExecutor) Execute(ctx context.Context, job Job, logw io.Writer) (int
 		// act otherwise derives github.repository from the clone's origin,
 		// leaking the server URL (and token) into the job.
 		"--env", "GITHUB_REPOSITORY=" + job.Repo,
+	}
+	if env.ArtifactDir != "" {
+		artifactArgs, err := e.artifactArgs(env.ArtifactDir)
+		if err != nil {
+			// A run without artifacts beats no run.
+			fmt.Fprintf(logw, "sprinkle-runner: artifacts disabled for this run: %v\n", err)
+		} else {
+			args = append(args, artifactArgs...)
+		}
 	}
 	args = append(args, e.ExtraFlags...)
 

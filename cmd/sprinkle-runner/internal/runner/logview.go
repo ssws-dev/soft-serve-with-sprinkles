@@ -11,6 +11,7 @@ import (
 	"html"
 	"html/template"
 	"io"
+	"net/url"
 	"regexp"
 	"strconv"
 	"strings"
@@ -343,6 +344,8 @@ type pageData struct {
 	Started  time.Time
 	Finished time.Time
 	Running  bool
+	// Artifacts are the run's uploaded files, linked from the log body.
+	Artifacts []Artifact
 }
 
 // buildPageData assembles the header from result.json when the run is done, or
@@ -457,6 +460,7 @@ func renderLogBody(w io.Writer, pd pageData, rl *runLog) {
 	if pd.Error != "" {
 		fmt.Fprintf(w, `<div class="err">%s</div>`, html.EscapeString(pd.Error))
 	}
+	renderArtifacts(w, pd)
 	if len(rl.Preamble) > 0 {
 		io.WriteString(w, `<div class="sect-title">setup / fetch</div>`)
 		writePre(w, "pre", rl.Preamble)
@@ -500,6 +504,35 @@ func renderLogBody(w io.Writer, pd pageData, rl *runLog) {
 	}
 }
 
+// renderArtifacts lists the run's downloadable artifacts. It is part of the
+// log body, so the in-flight poll shows them as soon as an upload lands.
+func renderArtifacts(w io.Writer, pd pageData) {
+	if len(pd.Artifacts) == 0 {
+		return
+	}
+	io.WriteString(w, `<div class="sect-title">artifacts</div><ul class="artifacts">`)
+	for _, a := range pd.Artifacts {
+		fmt.Fprintf(w, `<li><a href="/runs/%s/artifacts/%s" download>%s</a> <span class="dim">%s</span></li>`,
+			html.EscapeString(pd.RunID), url.PathEscape(a.Name),
+			html.EscapeString(a.Name), humanSize(a.Size))
+	}
+	io.WriteString(w, `</ul>`)
+}
+
+// humanSize renders a byte count the way a download list wants it.
+func humanSize(n int64) string {
+	const unit = 1024
+	if n < unit {
+		return fmt.Sprintf("%d B", n)
+	}
+	div, exp := int64(unit), 0
+	for m := n / unit; m >= unit; m /= unit {
+		div *= unit
+		exp++
+	}
+	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGT"[exp])
+}
+
 func writePre(w io.Writer, class string, lines []template.HTML) {
 	fmt.Fprintf(w, `<pre class="%s">`, class)
 	for i, l := range lines {
@@ -536,6 +569,7 @@ a{color:#8cf;text-decoration:none}a:hover{text-decoration:underline}
 .b-running{background:#333;color:#fc0}
 main{padding:1rem;max-width:1100px;margin:0 auto}
 .err{background:#2a0e0e;border:1px solid #a33;color:#f99;padding:.6rem .8rem;border-radius:6px;margin-bottom:1rem;white-space:pre-wrap}
+.artifacts{margin:0 0 1rem;padding-left:1.2rem}.artifacts li{margin:.15rem 0}
 .sect-title{color:#888;text-transform:uppercase;font-size:.72rem;letter-spacing:.06em;margin:1rem 0 .3rem}
 details.job,details.step{border:1px solid #2a2a2a;border-radius:6px;margin:.5rem 0;background:#161616}
 details.step{margin:.4rem .55rem;background:#141414}

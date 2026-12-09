@@ -26,7 +26,8 @@ const TriggerSecretHeader = "X-Runner-Secret"
 //	POST /trigger          {repo, ref, sha} — shared-secret header, for post-receive hooks
 //	POST /webhook          Soft Serve push payload — X-SoftServe-Signature HMAC
 //	GET  /runs             recent runs (HTML)
-//	GET  /runs/{repo}/{run} one run's log (text/plain)
+//	GET  /runs/{repo}/{run} one run's log (HTML; ?raw=1 for text/plain)
+//	GET  /runs/{repo}/{run}/artifacts/{name} one uploaded artifact (download)
 //	GET  /healthz
 //
 // The /runs pages carry no auth of their own — v1 relies on network
@@ -47,6 +48,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /webhook", s.handleWebhook)
 	mux.HandleFunc("GET /runs", s.handleRunList)
 	mux.HandleFunc("GET /runs/{repo}/{run}", s.handleRunLog)
+	mux.HandleFunc("GET /runs/{repo}/{run}/artifacts/{name}", s.handleArtifact)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		io.WriteString(w, "ok\n") //nolint:errcheck
@@ -173,6 +175,7 @@ func (s *Server) handleRunLog(w http.ResponseWriter, r *http.Request) {
 	rl := parseActLog(bytes.NewReader(data))
 	res, done := s.Runner.RunResult(runID)
 	pd := buildPageData(runID, res, done)
+	pd.Artifacts = s.Runner.ListArtifacts(runID)
 
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("X-Run-State", pd.State)
@@ -181,6 +184,24 @@ func (s *Server) handleRunLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	renderRunPage(w, pd, rl)
+}
+
+// handleArtifact serves one artifact as a download. Artifacts are whatever a
+// workflow chose to upload, so they are never rendered inline: attachment
+// disposition plus nosniff keeps an uploaded HTML file from running in this
+// origin.
+func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
+	runID := r.PathValue("repo") + "/" + r.PathValue("run")
+	name := r.PathValue("name")
+	path, ok := s.Runner.ArtifactPath(runID, name)
+	if !ok {
+		http.NotFound(w, r)
+		return
+	}
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", fmt.Sprintf("attachment; filename=%q", name))
+	http.ServeFile(w, r, path)
 }
 
 func (s *Server) handleWebhook(w http.ResponseWriter, r *http.Request) {
