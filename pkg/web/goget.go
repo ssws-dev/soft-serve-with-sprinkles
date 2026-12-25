@@ -61,9 +61,11 @@ func GoGetHandler(w http.ResponseWriter, r *http.Request) {
 		}
 
 		// Find the closest repository the caller can read; skip the rest.
+		// On a white-labeled host, repositories outside the tenant's prefix
+		// are skipped like any other the caller cannot read.
 		user := proto.UserFromContext(ctx)
 		for {
-			if _, err := be.Repository(ctx, repo); err == nil && be.AccessLevelForUser(ctx, repo, user) >= access.ReadOnlyAccess {
+			if _, err := be.Repository(ctx, repo); err == nil && tenantAllows(r, repo) && be.AccessLevelForUser(ctx, repo, user) >= access.ReadOnlyAccess {
 				break
 			}
 
