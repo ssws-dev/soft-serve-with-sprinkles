@@ -1,13 +1,12 @@
 name: sprinkles-ci
 
-# The CI signal for this fork.
+# The CI for this project, on every forge it lives on.
 #
-# build.yml and coverage.yml are upstream's and lean on things only github.com
-# provides — workflows reused from charmbracelet/meta, a goreleaser key, a
-# codecov token — so under this fork's self-hosted act runner they are skipped
-# (see the github.event.act marker in build.yml). Everything here is written to
-# behave identically on GitHub and under act, so a red run means the code is
-# broken rather than the environment.
+# It runs unchanged on GitHub and under sprinkle-runner (act) on a
+# Soft Serve with Sprinkles instance, so it uses nothing only one of them
+# has: no workflows reused from another repository (act copies those in
+# without .git), no secrets (the runner has none), ubuntu-latest only.
+# A red run means the code is broken, not the environment.
 
 on:
   push:
@@ -31,17 +30,39 @@ jobs:
         run: go vet ./...
 
       # ./... includes testscript/, which boots a real server and drives it
-      # over SSH and HTTP. Nothing in CI ran that suite before, which is how
-      # TestScript/ui-home sat broken for weeks after the Activity tab landed.
-      # It dominates the runtime, hence the raised timeout.
+      # over SSH and HTTP. It dominates the runtime, hence the raised timeout.
       - name: Test
         run: go test -timeout 20m ./...
 
-  # Stands in for the "Tidy Go modules" + "Check for changes" pair in the
-  # reused charmbracelet/meta build workflow, which cannot run under act: act
-  # copies a reused workflow's source into the container without .git, so its
-  # git diff exits 129 on a usage error. A workflow defined in this repo does
-  # get a real .git, so the same check works here.
+  # The same suite against PostgreSQL; the default above is SQLite.
+  test_postgres:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres
+        ports:
+          - 5432:5432
+        env:
+          POSTGRES_PASSWORD: postgres
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Test
+        run: go test -timeout 20m ./...
+        env:
+          SOFT_SERVE_DB_DRIVER: postgres
+          SOFT_SERVE_DB_DATA_SOURCE: postgres://postgres:postgres@localhost/postgres?sslmode=disable
+
   tidy:
     runs-on: ubuntu-latest
     steps:
@@ -57,3 +78,64 @@ jobs:
 
       - name: Check for changes
         run: git diff --exit-code
+
+  # Reachable vulnerabilities in our dependencies and in the Go release that
+  # go.mod's toolchain line pins. When this goes red on an untouched tree, a
+  # new advisory landed: bump the dependency or the toolchain line.
+  vulncheck:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...
+
+  # The server and the runner are developed on Linux; this keeps the other
+  # platforms compiling.
+  cross-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Build for macOS, Windows and FreeBSD
+        run: |
+          for os in darwin windows freebsd; do
+            echo "== $os"
+            GOOS=$os go build ./...
+          done
+
+  # The embedded web UI: unit tests, type-check and production build.
+  web:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+
+      - name: Install
+        run: pnpm --dir web install --frozen-lockfile
+
+      - name: Audit runtime dependencies
+        run: pnpm --dir web audit --prod
+
+      - name: Test
+        run: pnpm --dir web test
+
+      - name: Build
+        run: pnpm --dir web build
