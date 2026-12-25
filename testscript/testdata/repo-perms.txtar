@@ -70,14 +70,22 @@ stderr 'invalid access level'
 soft repo collab add repo1 user1 read-write
 soft repo collab list repo1
 stdout user1
-usoft repo collab list repo1
-stdout user1
 
 # verify user1 has access now
 usoft repo info repo1
 cmp stdout info.txt
 
-# delete
+# read-write means push; it does not manage or remove the repository
+! usoft repo collab list repo1
+! usoft repo delete repo1
+soft repo info repo1
+cmp stdout info.txt
+
+# an admin-access collaborator can
+soft repo collab remove repo1 user1
+soft repo collab add repo1 user1 admin-access
+usoft repo collab list repo1
+stdout user1
 usoft repo delete repo1
 usoft repo list
 ! stdout .

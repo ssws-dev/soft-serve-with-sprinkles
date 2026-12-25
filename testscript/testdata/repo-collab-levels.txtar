@@ -1,0 +1,86 @@
+# vi: set ft=conf
+
+# What each collaborator level may do to a repository it does not own.
+# Read-write means push and day-to-day edits. Deleting, renaming, changing
+# visibility, turning it into a mirror and managing collaborators take admin
+# access on the repository (charmbracelet/soft-serve#896).
+
+# start soft serve
+exec soft serve &
+# wait for SSH server to start
+ensureserverrunning SSH_PORT
+
+soft user create user1 -k "$USER1_AUTHORIZED_KEY"
+soft user create peer
+soft repo create shared -d 'original'
+
+# --- read-only: reads, and nothing else
+soft repo collab add shared user1 read-only
+usoft repo description shared
+stdout 'original'
+! usoft repo description shared 'changed'
+! usoft repo project-name shared 'changed'
+! usoft repo delete shared
+! usoft repo rename shared stolen
+! usoft repo private shared true
+! usoft repo hidden shared true
+! usoft repo mirror shared true
+! usoft repo collab list shared
+! usoft repo collab add shared peer read-only
+! usoft repo collab remove shared user1
+soft help
+
+# --- read-write: day-to-day edits, but not the repository itself
+soft repo collab remove shared user1
+soft repo collab add shared user1 read-write
+usoft repo description shared 'by user1'
+usoft repo project-name shared 'Shared'
+usoft repo private shared
+stdout 'false'
+usoft repo hidden shared
+stdout 'false'
+! usoft repo delete shared
+! usoft repo rename shared stolen
+! usoft repo private shared true
+! usoft repo hidden shared true
+! usoft repo mirror shared true
+! usoft repo collab list shared
+! usoft repo collab add shared peer read-only
+! usoft repo collab remove shared user1
+soft help
+
+# nothing the read-write collaborator tried took effect
+soft repo description shared
+stdout 'by user1'
+soft repo private shared
+stdout 'false'
+soft repo hidden shared
+stdout 'false'
+soft repo mirror shared
+stdout 'false'
+soft repo collab list shared
+! stdout 'peer'
+! soft repo description stolen
+soft help
+
+# --- admin-access: all of it
+soft repo collab remove shared user1
+soft repo collab add shared user1 admin-access
+usoft repo collab list shared
+stdout 'user1'
+usoft repo collab add shared peer read-only
+usoft repo collab remove shared peer
+usoft repo private shared true
+usoft repo private shared
+stdout 'true'
+usoft repo hidden shared true
+usoft repo hidden shared
+stdout 'true'
+usoft repo rename shared moved
+usoft repo description moved
+stdout 'by user1'
+usoft repo delete moved
+! soft repo description moved
+
+# stop the server
+[windows] stopserver

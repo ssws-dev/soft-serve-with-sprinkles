@@ -505,11 +505,17 @@ git clone http://ss_98fghi1234abc56789012345678901234de246d7@localhost:23232/my-
 Soft Serve offers a simple access control. There are four access levels,
 no-access, read-only, read-write, and admin-access.
 
+As a server-wide level (a server admin, or the `anon-access` setting),
 `admin-access` has full control of the server and can make changes to users and repos.
 
-`read-write` access gets full control of repos.
+On a single repository, the levels mean:
 
-`read-only` can read public repos.
+- `read-only` can read it.
+- `read-write` can also push, delete branches and tags, set the default
+  branch, and edit the description and project name.
+- `admin-access` can also delete or rename the repository, change whether it
+  is private, hidden or a mirror, and manage its collaborators and webhooks.
+  The repository's owner and server admins always have this level.
 
 `no-access` denies access to all repos.
 
@@ -677,6 +683,8 @@ Sometimes you want to restrict write access to certain repositories. This can
 be achieved by adding a collaborator to your repository.
 
 Use the `repo collab <command> <repo>` command to manage repo collaborators.
+Managing collaborators takes `admin-access` on the repository; a collaborator
+cannot grant a level above their own.
 
 ```sh
 # Add collaborator to soft-serve

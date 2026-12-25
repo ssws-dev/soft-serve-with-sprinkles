@@ -97,7 +97,8 @@ func TestSettingsSubcommandsAreGatedByParent(t *testing.T) {
 }
 
 // TestCollabAddCannotExceedCallerAccess verifies a read-write collaborator
-// cannot grant admin-access, which would escalate beyond their own level.
+// cannot grant access at all: managing collaborators takes admin access on
+// the repository, so there is no level they could mint for a puppet account.
 func TestCollabAddCannotExceedCallerAccess(t *testing.T) {
 	is := is.New(t)
 	ctx, be := newAuthTestContext(t)
@@ -112,17 +113,21 @@ func TestCollabAddCannotExceedCallerAccess(t *testing.T) {
 	is.NoErr(be.AddCollaborator(ownerCtx, "repo", "collab", access.ReadWriteAccess))
 	is.Equal(be.AccessLevelForUser(collabCtx, "repo", proto.UserFromContext(collabCtx)), access.ReadWriteAccess)
 
-	// Granting above the caller's own level must be refused.
-	err = runRepo(t, collabCtx, "collab", "add", "repo", "puppet", "admin-access")
-	if !errors.Is(err, proto.ErrExceedsAccessLevel) {
-		t.Fatalf("expected ErrExceedsAccessLevel, got %v", err)
+	// Neither above the caller's own level nor below it.
+	for _, level := range []string{"admin-access", "read-write", "read-only"} {
+		err = runRepo(t, collabCtx, "collab", "add", "repo", "puppet", level)
+		if !errors.Is(err, proto.ErrUnauthorized) {
+			t.Fatalf("grant %s: expected ErrUnauthorized, got %v", level, err)
+		}
 	}
 
 	_, isCollab, _ := be.IsCollaborator(ctx, "repo", "puppet")
 	is.Equal(isCollab, false)
 
-	// Granting at or below the caller's own level is still allowed.
-	is.NoErr(runRepo(t, collabCtx, "collab", "add", "repo", "puppet", "read-only"))
+	// An admin-access collaborator may grant.
+	leadCtx := withUser(t, ctx, be, "lead", false)
+	is.NoErr(be.AddCollaborator(ownerCtx, "repo", "lead", access.AdminAccess))
+	is.NoErr(runRepo(t, leadCtx, "collab", "add", "repo", "puppet", "read-only"))
 	level, isCollab, err := be.IsCollaborator(ctx, "repo", "puppet")
 	is.NoErr(err)
 	is.True(isCollab)
@@ -130,9 +135,8 @@ func TestCollabAddCannotExceedCallerAccess(t *testing.T) {
 }
 
 // TestCollabRemoveCannotDemoteHigherAccess verifies a read-write collaborator
-// cannot remove an admin-access collaborator. Without this, removal plus
-// re-adding at a lower level is a demotion primitive that sidesteps the cap
-// on granting.
+// cannot remove or overwrite any collaborator, an admin-access one least of
+// all. Removal plus re-adding at a lower level would be a demotion primitive.
 func TestCollabRemoveCannotDemoteHigherAccess(t *testing.T) {
 	is := is.New(t)
 	ctx, be := newAuthTestContext(t)
@@ -143,13 +147,13 @@ func TestCollabRemoveCannotDemoteHigherAccess(t *testing.T) {
 	is.NoErr(err)
 
 	collabCtx := withUser(t, ctx, be, "collab", false)
-	_ = withUser(t, ctx, be, "boss", false)
+	bossCtx := withUser(t, ctx, be, "boss", false)
 	is.NoErr(be.AddCollaborator(ownerCtx, "repo", "collab", access.ReadWriteAccess))
 	is.NoErr(be.AddCollaborator(ownerCtx, "repo", "boss", access.AdminAccess))
 
 	err = runRepo(t, collabCtx, "collab", "remove", "repo", "boss")
-	if !errors.Is(err, proto.ErrExceedsAccessLevel) {
-		t.Fatalf("expected ErrExceedsAccessLevel, got %v", err)
+	if !errors.Is(err, proto.ErrUnauthorized) {
+		t.Fatalf("expected ErrUnauthorized, got %v", err)
 	}
 
 	level, isCollab, err := be.IsCollaborator(ctx, "repo", "boss")
@@ -159,12 +163,18 @@ func TestCollabRemoveCannotDemoteHigherAccess(t *testing.T) {
 
 	// Overwriting a higher-level collaborator via `add` is refused too.
 	err = runRepo(t, collabCtx, "collab", "add", "repo", "boss", "read-only")
-	if !errors.Is(err, proto.ErrExceedsAccessLevel) {
-		t.Fatalf("expected ErrExceedsAccessLevel on add-overwrite, got %v", err)
+	if !errors.Is(err, proto.ErrUnauthorized) {
+		t.Fatalf("expected ErrUnauthorized on add-overwrite, got %v", err)
 	}
 
-	// Removing a peer at or below the caller's level still works.
+	// Nor a peer below the caller's level.
 	_ = withUser(t, ctx, be, "peer", false)
 	is.NoErr(be.AddCollaborator(ownerCtx, "repo", "peer", access.ReadOnlyAccess))
-	is.NoErr(runRepo(t, collabCtx, "collab", "remove", "repo", "peer"))
+	err = runRepo(t, collabCtx, "collab", "remove", "repo", "peer")
+	if !errors.Is(err, proto.ErrUnauthorized) {
+		t.Fatalf("expected ErrUnauthorized removing a peer, got %v", err)
+	}
+
+	// The admin-access collaborator may.
+	is.NoErr(runRepo(t, bossCtx, "collab", "remove", "repo", "peer"))
 }

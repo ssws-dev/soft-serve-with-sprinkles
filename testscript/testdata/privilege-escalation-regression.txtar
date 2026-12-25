@@ -91,11 +91,13 @@ soft help
 soft repo collab list shared
 stdout 'boss'
 
-# Granting at or below the caller's own level still works.
+# Managing collaborators takes admin access on the repository, so a
+# read-write collaborator cannot grant even at or below their own level.
 soft user create peer
-usoft repo collab add shared peer read-only
+! usoft repo collab add shared peer read-only
+soft help
 soft repo collab list shared
-stdout 'peer'
+! stdout 'peer'
 
 # Webhook deliveries must be scoped to the named repository. The attacker has
 # admin access to their own repo "user1", which must not expose the webhook
