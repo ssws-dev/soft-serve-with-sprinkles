@@ -153,8 +153,10 @@ func (d *Backend) accessLevel(ctx context.Context, r proto.Repository, name stri
 		return access.NoAccess
 	}
 
-	// Otherwise, the user has read-only access.
-	if user == nil {
+	// Otherwise the repository is public. An anonymous caller has the
+	// anonymous level; a registered user has read-only, and never less than
+	// an anonymous caller would have, so signing in cannot lower access.
+	if user == nil || anon > access.ReadOnlyAccess {
 		return anon
 	}
 

@@ -406,7 +406,9 @@ and `allow-keyless`.
 
 - `anon-access`: Defines the access level for anonymous users. Available
   options are `no-access`, `read-only`, `read-write`, and `admin-access`.
-  Default is `read-only`.
+  Default is `read-only`. A signed-in user never gets less on a public
+  repository than an anonymous visitor would, so with `read-write` here
+  every account can push to every public repository.
 - `allow-keyless`: Whether to allow connections that doesn't use keys to pass.
   Setting this to `false` would disable access to SSH keyboard-interactive,
   HTTP, and Git protocol connections. Default is `true`.

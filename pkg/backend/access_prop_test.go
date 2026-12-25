@@ -45,8 +45,9 @@ type accessModel struct {
 //  4. a collaborator has their collaborator level, and on a public
 //     repository never less than the anonymous level;
 //  5. everyone else has no access to a private repository;
-//  6. everyone else has the anonymous level (anonymous callers) or read-only
-//     (registered users) on a public one.
+//  6. on a public one, an anonymous caller has the anonymous level and a
+//     registered user has read-only, or the anonymous level if that is
+//     higher: signing in never lowers access.
 func (m *accessModel) level(user, repo string) access.AccessLevel {
 	if user != "" && m.admins[user] {
 		return access.AdminAccess
@@ -70,7 +71,7 @@ func (m *accessModel) level(user, repo string) access.AccessLevel {
 	if r.private {
 		return access.NoAccess
 	}
-	if user == "" {
+	if user == "" || m.anon > access.ReadOnlyAccess {
 		return m.anon
 	}
 	return access.ReadOnlyAccess
@@ -229,6 +230,12 @@ func checkMatrix(t *rapid.T, be *Backend, ctx context.Context, m *accessModel, u
 			}
 			if alt := be.AccessLevelForUser(ctx, name, u); alt != got {
 				t.Fatalf("AccessLevelForUser = %s but Readable = %s (%s)", alt, got, where)
+			}
+
+			// Rule: signing in never lowers access. Whatever an anonymous
+			// caller gets for this name, a registered user gets at least that.
+			if anonLevel := be.AccessLevelForUser(ctx, name, nil); c != "" && got < anonLevel {
+				t.Fatalf("registered user has %s, an anonymous caller has %s (%s)", got, anonLevel, where)
 			}
 
 			r, exists := m.repos[name]
