@@ -83,7 +83,13 @@ var (
 	propLevels = []access.AccessLevel{access.NoAccess, access.ReadOnlyAccess, access.ReadWriteAccess, access.AdminAccess}
 )
 
-func newPropBackend(t *rapid.T) (*Backend, context.Context) {
+// testingT is what newPropBackend needs; both *testing.T and *rapid.T have it.
+type testingT interface {
+	Fatalf(format string, args ...any)
+	Cleanup(func())
+}
+
+func newPropBackend(t testingT) (*Backend, context.Context) {
 	dp, err := os.MkdirTemp("", "access-prop-")
 	if err != nil {
 		t.Fatalf("tempdir: %v", err)
