@@ -121,13 +121,17 @@ func TestScript(t *testing.T) {
 			e.Setenv("PATH", fmt.Sprintf("%s%c%s", filepath.Dir(binPath), os.PathListSeparator, e.Getenv("PATH")))
 
 			data := t.TempDir()
-			sshPort := test.RandomPort()
+			// Reserved for this script alone until it finishes; see
+			// test.ReservePorts for why a merely "free" port is not enough.
+			ports, releasePorts, err := test.ReservePorts(4)
+			if err != nil {
+				return err
+			}
+			e.Defer(releasePorts)
+			sshPort, gitPort, httpPort, statsPort := ports[0], ports[1], ports[2], ports[3]
 			sshListen := fmt.Sprintf("localhost:%d", sshPort)
-			gitPort := test.RandomPort()
 			gitListen := fmt.Sprintf("localhost:%d", gitPort)
-			httpPort := test.RandomPort()
 			httpListen := fmt.Sprintf("localhost:%d", httpPort)
-			statsPort := test.RandomPort()
 			statsListen := fmt.Sprintf("localhost:%d", statsPort)
 			serverName := "Test Soft Serve"
 
