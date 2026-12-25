@@ -180,6 +180,11 @@ statuses:
   # Mirror final commit statuses into git-appraise ci notes
   # (refs/notes/devtools/ci) inside the repository.
   mirror_ci_notes: {{ .Statuses.MirrorCINotes }}
+  # Show a private repository's CI runs to the people who may read it: the
+  # runner's base URL and the secret it was started with (-grant-secret).
+  # Set both or neither. See ci.md, "Who can see a run".
+  #runner_url: "https://ci.example.com"
+  #grant_secret: ""
 
 # Web UI skin. Every key is optional; leave the block out for the stock look.
 # Image paths are relative to the data directory and must stay inside it.

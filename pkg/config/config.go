@@ -188,6 +188,17 @@ type StatusesConfig struct {
 	// refs/notes/devtools/ci notes inside the repository, so CI results
 	// travel with clones.
 	MirrorCINotes bool `env:"MIRROR_CI_NOTES" yaml:"mirror_ci_notes"`
+
+	// RunnerURL is the base URL of this instance's CI runner, as it appears
+	// in the status links the runner posts. Together with GrantSecret it
+	// lets the runner show a private repository's runs to the people who
+	// may read the repository: status links under this URL get a
+	// short-lived grant attached when they are handed to such a caller.
+	RunnerURL string `env:"RUNNER_URL" yaml:"runner_url"`
+
+	// GrantSecret is the secret shared with the runner (its -grant-secret)
+	// that run grants are signed with. Empty switches grants off.
+	GrantSecret string `env:"GRANT_SECRET" yaml:"grant_secret"`
 }
 
 // SkinPalette is one color mode (light or dark) of a skin. Every value is a
@@ -637,6 +648,17 @@ func (c *Config) Validate() error {
 			return err
 		}
 		c.DataPath = dp
+	}
+
+	c.Statuses.RunnerURL = strings.TrimSuffix(c.Statuses.RunnerURL, "/")
+	if c.Statuses.RunnerURL != "" {
+		u, err := url.Parse(c.Statuses.RunnerURL)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+			return fmt.Errorf("statuses.runner_url must be an http(s) URL: %q", c.Statuses.RunnerURL)
+		}
+	}
+	if (c.Statuses.RunnerURL == "") != (c.Statuses.GrantSecret == "") {
+		return fmt.Errorf("statuses.runner_url and statuses.grant_secret must be set together")
 	}
 
 	c.SSH.PublicURL = strings.TrimSuffix(c.SSH.PublicURL, "/")

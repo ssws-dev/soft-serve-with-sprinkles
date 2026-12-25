@@ -21,6 +21,7 @@ import (
 	gitb "ssws.dev/soft/git"
 	"ssws.dev/soft/pkg/access"
 	"ssws.dev/soft/pkg/backend"
+	"ssws.dev/soft/pkg/cigrant"
 	"ssws.dev/soft/pkg/config"
 	"ssws.dev/soft/pkg/db"
 	"ssws.dev/soft/pkg/db/models"
@@ -843,6 +844,25 @@ type commitStatusMeta struct {
 	UpdatedAt   time.Time `json:"updatedAt"`
 }
 
+// runLinker returns the function that turns a stored status link into the
+// one this caller is given. The caller has already been allowed to read
+// repo. Where an anonymous visitor could not, the runner has no way to tell
+// that this caller may see the run, so links that point at the configured
+// runner get a short-lived grant for the repository attached. Links to
+// anywhere else, and links for repositories anyone can read, are untouched.
+func runLinker(r *http.Request, repo string) func(string) string {
+	ctx := r.Context()
+	cfg := config.FromContext(ctx).Statuses
+	if cfg.GrantSecret == "" || cfg.RunnerURL == "" ||
+		backend.FromContext(ctx).AccessLevelForUser(ctx, repo, nil) >= access.ReadOnlyAccess {
+		return func(target string) string { return target }
+	}
+	exp := time.Now().Add(cigrant.DefaultTTL)
+	return func(target string) string {
+		return cigrant.AddToURL(target, cfg.RunnerURL, cfg.GrantSecret, repo, exp)
+	}
+}
+
 // apiGetStatuses returns every context's latest status for a commit plus
 // the computed overall state ("" when no statuses exist).
 func apiGetStatuses(w http.ResponseWriter, r *http.Request) {
@@ -862,13 +882,14 @@ func apiGetStatuses(w http.ResponseWriter, r *http.Request) {
 		apiError(w, http.StatusInternalServerError, "failed to read statuses")
 		return
 	}
+	link := runLinker(r, rp.Name())
 	out := make([]commitStatusMeta, 0, len(statuses))
 	for _, s := range statuses {
 		out = append(out, commitStatusMeta{
 			Context:     s.Context,
 			State:       s.State,
 			Description: s.Description,
-			TargetURL:   s.TargetURL,
+			TargetURL:   link(s.TargetURL),
 			CreatedAt:   s.CreatedAt,
 			UpdatedAt:   s.UpdatedAt,
 		})

@@ -2,6 +2,7 @@ package config
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/matryer/is"
@@ -290,5 +291,31 @@ func TestValidateParsesAllowedHosts(t *testing.T) {
 	cfg.SSH.ClientAllowedHosts = []string{"10.0.0.0/99"}
 	if err := cfg.Validate(); err == nil {
 		t.Error("Validate() accepted an invalid network")
+	}
+}
+
+func TestValidateRunnerURLAndGrantSecret(t *testing.T) {
+	for name, c := range map[string]struct {
+		url, secret string
+		ok          bool
+	}{
+		"neither":          {"", "", true},
+		"both":             {"https://ci.example.com/", "s3cret", true},
+		"url only":         {"https://ci.example.com", "", false},
+		"secret only":      {"", "s3cret", false},
+		"not http":         {"ftp://ci.example.com", "s3cret", false},
+		"no host":          {"https://", "s3cret", false},
+		"not a url at all": {"ci.example.com", "s3cret", false},
+	} {
+		cfg := DefaultConfig()
+		cfg.DataPath = t.TempDir()
+		cfg.Statuses.RunnerURL, cfg.Statuses.GrantSecret = c.url, c.secret
+		err := cfg.Validate()
+		if (err == nil) != c.ok {
+			t.Errorf("%s: Validate() = %v", name, err)
+		}
+		if c.ok && strings.HasSuffix(cfg.Statuses.RunnerURL, "/") {
+			t.Errorf("%s: trailing slash kept: %q", name, cfg.Statuses.RunnerURL)
+		}
 	}
 }
