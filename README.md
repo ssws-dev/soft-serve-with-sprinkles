@@ -1,105 +1,90 @@
-# Soft Serve
+# 🍦 Soft Serve with Sprinkles
 
-<p>
-    <img style="width: 451px" src="https://stuff.charm.sh/soft-serve/soft-serve-header.png?0" alt="A nice rendering of some melting ice cream with the words ‘Charm Soft Serve’ next to it"><br>
-    <a href="https://github.com/charmbracelet/soft-serve/releases"><img src="https://img.shields.io/github/release/charmbracelet/soft-serve.svg" alt="Latest Release"></a>
-    <a href="https://pkg.go.dev/github.com/charmbracelet/soft-serve?tab=doc"><img src="https://godoc.org/github.com/golang/gddo?status.svg" alt="GoDoc"></a>
-    <a href="https://github.com/charmbracelet/soft-serve/actions"><img src="https://github.com/charmbracelet/soft-serve/workflows/build/badge.svg" alt="Build Status"></a>
-    <a href="https://nightly.link/charmbracelet/soft-serve/workflows/nightly/main"><img src="https://shields.io/badge/-Nightly%20Builds-orange?logo=hackthebox&logoColor=fff&style=appveyor"/></a>
-</p>
+A self-hostable Git server in one binary: SSH and a TUI for the terminal, and
+a web UI with the forge features you actually reach for.
 
-A tasty, self-hostable Git server for the command line. 🍦
+This is the maintained continuation of [Charm's Soft Serve][upstream]. Upstream
+was archived in October 2026 with the note that no further security updates
+would be applied. This fork carries everything up to its last release
+(v0.12.4), keeps fixing what turns up, and adds the sprinkles below.
 
-<picture>
-  <source media="(max-width: 750px)" srcset="https://github.com/charmbracelet/soft-serve/assets/42545625/c754c746-dc4c-44a6-9c39-28649264cbf2">
-  <source media="(min-width: 750px)" width="750" srcset="https://github.com/charmbracelet/soft-serve/assets/42545625/c754c746-dc4c-44a6-9c39-28649264cbf2">
-  <img src="https://github.com/charmbracelet/soft-serve/assets/42545625/c754c746-dc4c-44a6-9c39-28649264cbf2" alt="Soft Serve screencast">
-</picture>
+- **See it running:** <https://code.middlefork.org>, an instance that hosts
+  [its own source](https://code.middlefork.org/r/smithy/soft-serve-with-sprinkles).
+- **Source of truth:** that instance. The [GitHub repository][github] is a
+  mirror, there so the project can be found from upstream's fork network.
 
-- Easy to navigate TUI available over SSH
-- Clone repos over SSH, HTTP, or Git protocol
-- Git LFS support with both HTTP and SSH backends
-- Manage repos with SSH
-- Create repos on demand with SSH or `git push`
-- Browse repos, files and commits with SSH-accessible UI
-- Print files over SSH with or without syntax highlighting and line numbers
-- Easy access control
-  - SSH authentication using public keys
-  - Allow/disallow anonymous access
-  - Add collaborators with SSH public keys
-  - Repos can be public or private
-  - User access tokens
+[upstream]: https://github.com/charmbracelet/soft-serve
+[github]: https://github.com/ssws-dev/soft-serve-with-sprinkles
 
-## Where can I see it?
+## What you get
 
-Just run `ssh git.charm.sh` for an example. You can also try some of the following commands:
+Everything Soft Serve already did:
 
-```bash
-# Jump directly to a repo in the TUI
-ssh git.charm.sh -t soft-serve
+- A TUI over SSH to browse repos, files and commits
+- Clone and push over SSH, HTTP or the Git protocol; Git LFS over HTTP and SSH
+- Repos created on demand with SSH or `git push`; mirrors; nested repo names
+- Access control with SSH keys, access tokens, collaborators, public and
+  private repos, and an anonymous-access level
+- Server-side hooks and webhooks
 
-# Print out a directory tree for a repo
-ssh git.charm.sh repo tree soft-serve
+And the sprinkles:
 
-# Print a specific file
-ssh git.charm.sh repo blob soft-serve cmd/soft/main.go
+| | |
+|---|---|
+| **Web UI** | Repo list with folders and search, file browser with syntax highlighting, commit log and diffs, branches and tags, compare view, dark mode, vim-style keys. Embedded in the binary; sign in with an access token to see private repos. |
+| **JSON API** | `/api/v1`, read-only apart from commit statuses and release uploads. The web UI is its first client. |
+| **CI** | `sprinkle-runner` runs a repo's ordinary `.github/workflows/*.yml` under [act](https://github.com/nektos/act) on every push and reports a commit status, shown as ✓ / ✗ in the web UI and the TUI. A pre-receive hook can require green CI before a push to a protected branch. See [ci.md](ci.md). |
+| **Releases** | Annotated tags become releases with source archives; binaries can be uploaded to them, for example from goreleaser. |
+| **Issues and reviews** | [git-bug](https://github.com/git-bug/git-bug) issues and [git-appraise](https://github.com/google/git-appraise) reviews, stored in git and rendered read-only. No tracker database. |
+| **More from git** | Verified badges for SSH-signed commits, a wiki from a `wiki` branch, CI verdicts mirrored into git notes. |
+| **TUI extras** | Fuzzy file finder (`ctrl+p`), content search (`/`), a stats tab, an activity feed, clone-command copy (`y` / `Y`). |
+| **Skins and tenants** | One binary, many looks: a wordmark, logo, colors and font per instance. One instance can also serve several hostnames, each with its own skin, its own slice of the repos and a Markdown landing page. See [tenant-site.md](tenant-site.md). |
 
-# Print a file with syntax highlighting and line numbers
-ssh git.charm.sh repo blob soft-serve cmd/soft/main.go -c -l
-```
+What it deliberately is not: there are no pull requests, no merge button and no
+issue tracker of its own. Merging is `git merge && git push`. The reasoning is
+in [forge-parity.md](forge-parity.md), and the design notes for everything
+above are in [SPRINKLES.md](SPRINKLES.md).
 
-Or you can use Soft Serve to browse local repositories using `soft browse
-[directory]` or running `soft` within a Git repository.
+## Security
+
+Upstream fixed a long run of advisories in its last months, most of them in
+access control. All of those fixes are here. Since the archive, this fork has
+fixed two more issues of its own (a tenant-prefix bypass and release assets
+outliving a deleted repository) and added tests that state the access rules as
+properties: a repository you may not read must be indistinguishable from one
+that does not exist, on every route.
+
+If you run upstream Soft Serve at any version, nothing newer than v0.12.4 will
+ever fix it. Found a problem here? Please report it privately first, through
+[GitHub's advisory form](https://github.com/ssws-dev/soft-serve-with-sprinkles/security/advisories/new).
 
 ## Installation
 
-Soft Serve is a single binary called `soft`. You can get it from a package
-manager:
+There are no packages or release binaries yet, so for now you build it. You
+need `git`, Go, and Node with `pnpm` for the web UI.
 
 ```bash
-# macOS or Linux
-brew install charmbracelet/tap/soft-serve
-
-# Windows (with Winget)
-winget install charmbracelet.soft-serve
-
-# Arch Linux
-pacman -S soft-serve
-
-# Nix
-nix-env -iA nixpkgs.soft-serve
-
-# Debian/Ubuntu
-sudo mkdir -p /etc/apt/keyrings
-curl -fsSL https://repo.charm.sh/apt/gpg.key | sudo gpg --dearmor -o /etc/apt/keyrings/charm.gpg
-echo "deb [signed-by=/etc/apt/keyrings/charm.gpg] https://repo.charm.sh/apt/ * *" | sudo tee /etc/apt/sources.list.d/charm.list
-sudo apt update && sudo apt install soft-serve
-
-# Fedora/RHEL
-echo '[charm]
-name=Charm
-baseurl=https://repo.charm.sh/yum/
-enabled=1
-gpgcheck=1
-gpgkey=https://repo.charm.sh/yum/gpg.key' | sudo tee /etc/yum.repos.d/charm.repo
-sudo yum install soft-serve
+git clone https://code.middlefork.org/smithy/soft-serve-with-sprinkles.git
+cd soft-serve-with-sprinkles
+make build        # builds the web UI, then one binary: ./soft
+./soft --version
 ```
 
-You can also download a binary from the [releases][releases] page. Packages are
-available in Alpine, Debian, and RPM formats. Binaries are available for Linux,
-macOS, and Windows.
+Without Node, `go build -o soft ./cmd/soft` still works and gives you a server
+with a placeholder page where the web UI would be.
 
-[releases]: https://github.com/charmbracelet/soft-serve/releases
+Two things that do **not** install this fork: Charm's packages
+(`brew install charmbracelet/tap/soft-serve`, their apt and yum repos) and
+`go install github.com/charmbracelet/soft-serve/...`. Both give you upstream.
+The Go module path here is still upstream's, which is why `go install` cannot
+target this repository yet.
 
-Or just install it with `go`:
+To run it in a container, see [docker.md](docker.md). To run it as a service,
+see [systemd.md](systemd.md).
 
-```bash
-go install github.com/charmbracelet/soft-serve/cmd/soft@latest
-```
-
-A [Docker image][docker] is also available.
-
-[docker]: https://github.com/charmbracelet/soft-serve/blob/main/docker.md
+Coming from upstream Soft Serve? The data directory is compatible: stop the
+old server, back the directory up, and start this binary against it. Database
+migrations run on start.
 
 ## Setting up a server
 
@@ -145,11 +130,8 @@ boot, not its reachability, which is still governed entirely by the
 `anon-access`/`allow-keyless` settings described below. Booting again against
 the same data directory is a no-op if the repository already exists.
 
-Check out [Systemd][systemd] on how to run Soft Serve as a service using
-Systemd. Soft Serve packages in our Apt/Yum repositories come with Systemd
-service units.
-
-[systemd]: https://github.com/charmbracelet/soft-serve/blob/main/systemd.md
+Check out [systemd.md](systemd.md) on how to run Soft Serve as a service using
+Systemd.
 
 ### Server Configuration
 
@@ -899,26 +881,25 @@ If you’re curious about the inner workings of this problem have a look at:
 
 ## Contributing
 
-See [contributing][contribute].
+Bug reports and patches are welcome. Work happens on the instance at
+<https://code.middlefork.org>; issues and pull requests opened on the
+[GitHub mirror][github] are read too, and patches from there are applied by
+hand.
 
-[contribute]: https://github.com/charmbracelet/soft-serve/contribute
+Before sending a change:
 
-## Feedback
+```bash
+make test         # Go tests, plus the web UI's type-check and unit tests
+```
 
-We’d love to hear your thoughts on this project. Feel free to drop us a note!
+The same checks run in CI from `.github/workflows/sprinkles-ci.yml`, on GitHub
+and on the project's own runner.
 
-- [Twitter](https://twitter.com/charmcli)
-- [The Fediverse](https://mastodon.social/@charmcli)
-- [Discord](https://charm.sh/chat)
+## Thanks
+
+To [Charm](https://charm.sh) for Soft Serve, and for leaving it open for a
+fork to carry on. Most of the code here is theirs.
 
 ## License
 
-[MIT](https://github.com/charmbracelet/soft-serve/raw/main/LICENSE)
-
----
-
-Part of [Charm](https://charm.sh).
-
-<a href="https://charm.sh/"><img alt="The Charm logo" src="https://stuff.charm.sh/charm-badge.jpg" width="400"></a>
-
-Charm热爱开源 • Charm loves open source
+[MIT](LICENSE), as upstream.

@@ -1,9 +1,14 @@
-# Running Soft-Serve with Docker
+# Running Soft Serve with Sprinkles in Docker
 
-The official Soft Serve Docker images are available at [charmcli/soft-serve][docker]. Development and nightly builds are available at [ghcr.io/charmbracelet/soft-serve][ghcr]
+There is no published image for this fork yet. Charm's images
+(`charmcli/soft-serve`, `ghcr.io/charmbracelet/soft-serve`) are upstream Soft
+Serve: no web UI, and no fixes after v0.12.4. Build an image from this
+repository instead; the `Dockerfile` wraps a binary you build first:
 
 ```sh
-docker pull charmcli/soft-serve:latest
+make web                                           # the embedded web UI
+CGO_ENABLED=0 go build -trimpath -o soft ./cmd/soft
+docker build -t soft-serve-with-sprinkles .
 ```
 
 Here’s how you might run `soft-serve` as a container.  Keep in mind that
@@ -20,7 +25,7 @@ docker run \
   --publish 9418:9418 \
   -e SOFT_SERVE_INITIAL_ADMIN_KEYS="YOUR_ADMIN_KEY_HERE" \
   --restart unless-stopped \
-  charmcli/soft-serve:latest
+  soft-serve-with-sprinkles
 ```
 
 Or by using docker-compose:
@@ -30,7 +35,7 @@ Or by using docker-compose:
 version: "3.1"
 services:
   soft-serve:
-    image: charmcli/soft-serve:latest
+    image: soft-serve-with-sprinkles
     container_name: soft-serve
     volumes:
       - /path/to/data:/soft-serve
@@ -77,20 +82,7 @@ own skin and scoped to a repository-name prefix, through a `tenants:` list in
 Markdown file in one of its repos. See SPRINKLES.md under "Tenants
 (white-label lite)".
 
-[docker]: https://hub.docker.com/r/charmcli/soft-serve
-[ghcr]: https://github.com/charmbracelet/soft-serve/pkgs/container/soft-serve
-
-
 > **Warning**
 >
 > Make sure to run the image without a TTY, i.e.: do not use the `--tty`/`-t`
 > flags.
-
-
-***
-
-Part of [Charm](https://charm.sh).
-
-<a href="https://charm.sh/"><img alt="The Charm logo" src="https://stuff.charm.sh/charm-badge-unrounded.jpg" width="400"></a>
-
-Charm热爱开源 • Charm loves open source

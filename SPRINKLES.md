@@ -1,36 +1,37 @@
-# 🍦 Soft Serve with Sprinkles
+# 🍦 Soft Serve with Sprinkles — design notes
 
-A friendly fork of [Charm's **Soft Serve**](https://github.com/charmbracelet/soft-serve) — the
-self-hostable Git server you drive over SSH — with two batches of sprinkles on top:
+How this fork is built and why: where the additions live in the tree, the JSON
+API, the web UI, skinning and tenants, and the phase-by-phase record of what
+shipped. For what the project is and how to run it, start with the
+[README](README.md).
 
-1. **A richer SSH/TUI experience** — diffs, search, blame, and quality-of-life keybinds.
-2. **A simple web interface** — React + Vite + TailwindCSS, embedded into the **same single
-   binary** and served alongside the existing Git-over-HTTP endpoints.
+Two batches of sprinkles sit on top of [Charm's **Soft Serve**](https://github.com/charmbracelet/soft-serve):
 
-The north star: stay a *thin, additive* layer over upstream so we keep getting Charm's updates,
-and never lose the "one binary, `scp` it to a box, done" deployment story.
+1. **A richer SSH/TUI experience**: fuzzy file finder, content search, repo stats, an activity feed.
+2. **A web interface and forge features**: React + Vite + TailwindCSS, embedded into the **same
+   single binary** and served alongside the existing Git-over-HTTP endpoints.
 
-> Status: **Phase 3 done — sign in with an access token to browse private repos.** The single binary
-> serves a read-only JSON API over `pkg/backend` and a React UI: a repo browser (nested folders,
-> files, commit diffs) with syntax highlighting, vim-style keyboard nav, favorites, and access-token
-> auth. The SSH/TUI now also has a fuzzy file finder (`ctrl+p`), live in-repo content search (`/`), a
-> repo **Stats** tab (language breakdown + commit-activity sparkline), an **Activity** feed of recent
-> pushes across repos on the repo-list page, and `y`/`Y` to copy a repo's SSH/HTTP clone command.
+The rule throughout: stay an *additive* layer, and never lose the "one binary, `scp` it to a
+box, done" deployment story.
 
 ---
 
 ## Relationship to upstream
 
-This repo is a fork that tracks Charm's `main` and adds features on top. Git remotes are wired so
-upstream stays pullable:
+Upstream was archived on 2026-10-26 with v0.12.4 as its last release and a notice that no further
+security updates will be applied. This fork carries everything up to that release and is
+maintained from here on: fixes, including security fixes, now originate in this repository.
 
-| Remote     | URL                                                                 | Purpose                              |
-| ---------- | ------------------------------------------------------------------- | ------------------------------------ |
-| `origin`   | `ssh://code-public:23231/natorinator/soft-serve-with-sprinkles`     | **My fork** — push here              |
-| `upstream` | `https://github.com/charmbracelet/soft-serve.git`                   | Track Charm releases / pull updates  |
+| Remote     | URL                                                               | Purpose                                   |
+| ---------- | ----------------------------------------------------------------- | ----------------------------------------- |
+| `origin`   | `https://code.middlefork.org/smithy/soft-serve-with-sprinkles.git` | The project's home, hosted on itself       |
+| `github`   | `https://github.com/ssws-dev/soft-serve-with-sprinkles.git`       | Mirror, for discovery and the fork network |
+| `upstream` | `https://github.com/charmbracelet/soft-serve.git`                 | Frozen; kept for history and comparison    |
 
-Sync strategy: periodically `git fetch upstream && git merge upstream/main` (or rebase the sprinkle
-commits). Keeping changes additive and isolated in new packages (below) makes these merges painless.
+Upstream rewrote its commit hashes before archiving. The two histories were joined with an
+`ours` merge (`b36c4ddb`), so `git log upstream/main..main` is exactly what this fork adds.
+Keeping changes additive and isolated in new packages (below) made tracking upstream cheap, and
+still keeps the original code easy to tell from the additions.
 
 ---
 
@@ -382,8 +383,7 @@ What a request on `code.example.com` gets:
   configured.
 
 The operator's checklist for standing one up (landing repo, skin files, config block, front door,
-DNS, verification, rollback) is [tenant-site.md](tenant-site.md), with natorinator.com worked
-through.
+DNS, verification, rollback) is [tenant-site.md](tenant-site.md).
 
 What it does **not** change — a tenant is a presentation boundary, not a security boundary:
 
