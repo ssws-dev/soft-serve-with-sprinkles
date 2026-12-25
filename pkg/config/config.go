@@ -295,8 +295,13 @@ type LandingConfig struct {
 
 // Allows reports whether a repository name belongs to this tenant. A nil
 // tenant (the bare instance) allows everything.
+//
+// The name is judged in its canonical form, the one every lookup resolves
+// it to. Judging the spelling the caller sent would let "team/.git" or
+// "team/x/..git" pass a "team/" prefix check and then resolve to the
+// repository "team", which the tenant does not own.
 func (t *TenantConfig) Allows(repo string) bool {
-	return t == nil || strings.HasPrefix(repo, t.Prefix)
+	return t == nil || strings.HasPrefix(utils.SanitizeRepo(repo), t.Prefix)
 }
 
 // Config is the configuration for Soft Serve.

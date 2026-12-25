@@ -74,7 +74,13 @@ func GoGetHandler(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 
-			repo = path.Dir(repo)
+			// Keep the name canonical on the way up, so the access check,
+			// the tenant check and the lookup all judge the same spelling.
+			if parent := utils.SanitizeRepo(path.Dir(repo)); parent != repo {
+				repo = parent
+			} else {
+				repo = ""
+			}
 		}
 
 		if err := repoIndexHTMLTpl.Execute(w, struct {
