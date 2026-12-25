@@ -115,7 +115,7 @@ func saveAsset(dataPath, repo, tag, name string, body io.Reader, maxSize int64) 
 // PUT /api/v1/repos/{repo}/releases/{tag}/assets/{name} — write access.
 func apiUploadAsset(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user, _ := authenticate(r)
+	user, _ := authenticate(r, mux.Vars(r)["repo"])
 	if user == nil {
 		apiError(w, http.StatusUnauthorized, "authentication required")
 		return

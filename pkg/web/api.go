@@ -124,14 +124,14 @@ func apiMeta(w http.ResponseWriter, r *http.Request) {
 // Browse endpoints treat anonymous and invalid the same — only repos readable
 // at that access level are returned.
 func authedUser(r *http.Request) proto.User {
-	user, _ := authenticate(r)
+	user, _ := authenticate(r, mux.Vars(r)["repo"])
 	return user
 }
 
 // apiCurrentUser reports who the caller is, for the web UI's sign-in state.
 // It never errors: an invalid token is reported as unauthenticated+invalid.
 func apiCurrentUser(w http.ResponseWriter, r *http.Request) {
-	user, err := authenticate(r)
+	user, err := authenticate(r, mux.Vars(r)["repo"])
 	switch {
 	case user != nil:
 		apiJSON(w, http.StatusOK, map[string]any{
@@ -884,7 +884,7 @@ func apiGetStatuses(w http.ResponseWriter, r *http.Request) {
 // Requires an access token whose user has write access to the repository.
 func apiPostStatus(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	user, _ := authenticate(r)
+	user, _ := authenticate(r, mux.Vars(r)["repo"])
 	if user == nil {
 		apiError(w, http.StatusUnauthorized, "authentication required")
 		return
