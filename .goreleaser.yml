@@ -1,16 +1,102 @@
-# yaml-language-server: $schema=https://goreleaser.com/static/schema-pro.json
+# yaml-language-server: $schema=https://goreleaser.com/static/schema.json
+#
+# Release builds for Soft Serve with Sprinkles.
+#
+# The annotated tag is the release. goreleaser builds the web UI once, then
+# the binaries with it embedded, and uploads the archives to the tag's release
+# on a Soft Serve with Sprinkles instance (see forge-parity.md, "Publishing
+# from goreleaser"). It needs:
+#
+#   SOFT_SERVE_URL    base URL of the instance, e.g. https://ssws.dev
+#   SOFT_SERVE_REPO   the repository there, e.g. ssws/soft
+#   SOFT_SERVE_TOKEN  an access token with write access to it
+#
+# Try it without publishing: goreleaser release --snapshot --clean
 
 version: 2
 
-includes:
-  - from_url:
-      url: charmbracelet/meta/main/goreleaser-soft-serve.yaml
+project_name: soft-serve-with-sprinkles
 
-variables:
-  main: "./cmd/soft"
-  binary_name: soft
-  description: "A tasty, self-hostable Git server for the command line🍦"
-  github_url: "https://github.com/charmbracelet/soft-serve"
-  maintainer: "Ayman Bagabas <ayman@charm.sh>"
-  brew_commit_author_name: "Ayman Bagabas"
-  brew_commit_author_email: "ayman@charm.sh"
+before:
+  hooks:
+    - pnpm --dir web install --frozen-lockfile
+    - pnpm --dir web build
+
+builds:
+  - id: soft
+    main: ./cmd/soft
+    binary: soft
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+      - -X main.Version={{ .Version }}
+      - -X main.CommitSHA={{ .ShortCommit }}
+      - -X main.CommitDate={{ .CommitDate }}
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos: [linux, darwin, freebsd, windows]
+    goarch: [amd64, arm64]
+    ignore:
+      - goos: windows
+        goarch: arm64
+
+  # The CI runner drives act and Docker on a Linux host.
+  - id: sprinkle-runner
+    main: ./cmd/sprinkle-runner
+    binary: sprinkle-runner
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos: [linux]
+    goarch: [amd64, arm64]
+
+archives:
+  - id: soft
+    ids: [soft]
+    name_template: "soft_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    format_overrides:
+      - goos: windows
+        formats: [zip]
+    files:
+      - README.md
+      - LICENSE
+      - SPRINKLES.md
+      - ci.md
+      - systemd.md
+      - tenant-site.md
+
+  - id: sprinkle-runner
+    ids: [sprinkle-runner]
+    name_template: "sprinkle-runner_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    files:
+      - LICENSE
+      - ci.md
+
+checksum:
+  name_template: "checksums.txt"
+
+snapshot:
+  version_template: "{{ incpatch .Version }}-snapshot-{{ .ShortCommit }}"
+
+changelog:
+  disable: true
+
+# No GitHub or GitLab release: the forge is the destination.
+release:
+  disable: true
+
+publishers:
+  - name: soft-serve
+    checksum: true
+    cmd: >-
+      curl -fsS -T "{{ .ArtifactPath }}"
+      -H "Authorization: token {{ .Env.SOFT_SERVE_TOKEN }}"
+      "{{ .Env.SOFT_SERVE_URL }}/api/v1/repos/{{ .Env.SOFT_SERVE_REPO }}/releases/{{ .Tag }}/assets/{{ .ArtifactName }}"
