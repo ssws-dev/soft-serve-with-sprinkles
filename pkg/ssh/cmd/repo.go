@@ -34,6 +34,7 @@ func RepoCommand() *cobra.Command {
 		privateCommand(),
 		projectName(),
 		renameCommand(),
+		statusCommand(),
 		tagCommand(),
 		treeCommand(),
 		webhookCommand(),

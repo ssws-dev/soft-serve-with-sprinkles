@@ -21,7 +21,6 @@ import (
 	gitb "ssws.dev/soft/git"
 	"ssws.dev/soft/pkg/access"
 	"ssws.dev/soft/pkg/backend"
-	"ssws.dev/soft/pkg/cigrant"
 	"ssws.dev/soft/pkg/config"
 	"ssws.dev/soft/pkg/db"
 	"ssws.dev/soft/pkg/db/models"
@@ -852,15 +851,7 @@ type commitStatusMeta struct {
 // anywhere else, and links for repositories anyone can read, are untouched.
 func runLinker(r *http.Request, repo string) func(string) string {
 	ctx := r.Context()
-	cfg := config.FromContext(ctx).Statuses
-	if cfg.GrantSecret == "" || cfg.RunnerURL == "" ||
-		backend.FromContext(ctx).AccessLevelForUser(ctx, repo, nil) >= access.ReadOnlyAccess {
-		return func(target string) string { return target }
-	}
-	exp := time.Now().Add(cigrant.DefaultTTL)
-	return func(target string) string {
-		return cigrant.AddToURL(target, cfg.RunnerURL, cfg.GrantSecret, repo, exp)
-	}
+	return backend.FromContext(ctx).RunLinker(ctx, repo)
 }
 
 // apiGetStatuses returns every context's latest status for a commit plus

@@ -504,6 +504,15 @@ Things to know:
   With a token that can read the repository, the `targetUrl` already carries
   the grant, so `curl "$targetUrl&raw=1"` works. `?raw=1`, `?partial=1` and
   artifact downloads are answered in place; only the full page redirects.
+- **Over SSH**, `ssh <forge> repo status <repo> [revision]` prints the same
+  statuses for whoever your key says you are, with the grant already on the
+  runner link. No token needed:
+
+  ```bash
+  ssh -p 23231 git.example.com repo status myrepo main
+  # 2b52c16655f54ca8d2aa9270b08049944e9cfb02 success
+  # success	sprinkle-runner	act: workflows passed	https://ci.example.com/runs/…?grant=…
+  ```
 - **A link with a grant in it is a key for an hour.** Anyone you paste it to
   can read that repository's runs until it expires. The address the page
   redirects to is safe to share: it works only for people who can already

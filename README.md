@@ -728,6 +728,21 @@ ssh -p 23231 localhost repo private icecream true
 Use `repo branch` and `repo tag` to list, and delete branches or tags. You can
 also use `repo branch default` to set or get the repository default branch.
 
+### Commit Statuses
+
+`repo status` shows what CI and other checks reported for a commit: the commit
+and its overall state on the first line, then one tab-separated line per
+status (state, context, description, link). The revision can be a branch, a
+tag or a commit hash, and defaults to `HEAD`.
+
+```sh
+ssh -p 23231 localhost repo status soft-serve
+ssh -p 23231 localhost repo status soft-serve v0.50.0
+```
+
+For a private repository the link to the CI runner's page is signed for you
+and works for an hour. See [ci.md](ci.md), "Who can see a run".
+
 ### Repository Tree
 
 To print a file tree for the project, just use the `repo tree` command along with
