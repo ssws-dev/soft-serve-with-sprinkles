@@ -182,59 +182,52 @@ func (s *Server) ReloadCertificates() error {
 	return s.CertLoader.Reload()
 }
 
-// Start starts the SSH server.
+// Start starts every enabled listener and blocks until they have all
+// stopped. A listener that fails, typically because its address is already
+// in use, is fatal: Start closes the others and returns an error naming the
+// listener and its address, where it used to keep serving without it.
 func (s *Server) Start() error {
-	errg, _ := errgroup.WithContext(s.ctx)
-
-	// optionally start the SSH server
-	if s.Config.SSH.Enabled {
-		errg.Go(func() error {
-			s.logger.Print("Starting SSH server", "addr", s.Config.SSH.ListenAddr)
-			if err := s.SSHServer.ListenAndServe(); !errors.Is(err, ssh.ErrServerClosed) {
-				return err
-			}
-			return nil
-		})
+	type listener struct {
+		name    string
+		addr    string
+		enabled bool
+		serve   func() error
+		closed  error
+	}
+	listeners := []listener{
+		{"SSH server", s.Config.SSH.ListenAddr, s.Config.SSH.Enabled, s.SSHServer.ListenAndServe, ssh.ErrServerClosed},
+		{"Git daemon", s.Config.Git.ListenAddr, s.Config.Git.Enabled, s.GitDaemon.ListenAndServe, daemon.ErrServerClosed},
+		{"HTTP server", s.Config.HTTP.ListenAddr, s.Config.HTTP.Enabled, s.HTTPServer.ListenAndServe, http.ErrServerClosed},
+		{"Stats server", s.Config.Stats.ListenAddr, s.Config.Stats.Enabled, s.StatsServer.ListenAndServe, http.ErrServerClosed},
 	}
 
-	// optionally start the git daemon
-	if s.Config.Git.Enabled {
-		errg.Go(func() error {
-			s.logger.Print("Starting Git daemon", "addr", s.Config.Git.ListenAddr)
-			if err := s.GitDaemon.ListenAndServe(); !errors.Is(err, daemon.ErrServerClosed) {
-				return err
+	results := make(chan error, len(listeners))
+	started := 0
+	for _, l := range listeners {
+		if !l.enabled {
+			continue
+		}
+		started++
+		go func() {
+			s.logger.Print("Starting "+l.name, "addr", l.addr)
+			if err := l.serve(); err != nil && !errors.Is(err, l.closed) {
+				results <- fmt.Errorf("%s on %s: %w", l.name, l.addr, err)
+				return
 			}
-			return nil
-		})
+			results <- nil
+		}()
 	}
 
-	// optionally start the HTTP server
-	if s.Config.HTTP.Enabled {
-		errg.Go(func() error {
-			s.logger.Print("Starting HTTP server", "addr", s.Config.HTTP.ListenAddr)
-			if err := s.HTTPServer.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-				return err
-			}
-			return nil
-		})
-	}
+	s.Cron.Start()
 
-	// optionally start the Stats server
-	if s.Config.Stats.Enabled {
-		errg.Go(func() error {
-			s.logger.Print("Starting Stats server", "addr", s.Config.Stats.ListenAddr)
-			if err := s.StatsServer.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
-				return err
-			}
-			return nil
-		})
+	for ; started > 0; started-- {
+		if err := <-results; err != nil {
+			// Do not wait for the rest: they would serve forever.
+			s.Close() //nolint:errcheck,gosec
+			return err
+		}
 	}
-
-	errg.Go(func() error {
-		s.Cron.Start()
-		return nil
-	})
-	return errg.Wait()
+	return nil
 }
 
 // Shutdown lets the server gracefully shutdown.

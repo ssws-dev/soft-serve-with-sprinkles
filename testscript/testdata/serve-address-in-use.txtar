@@ -1,0 +1,30 @@
+# vi: set ft=conf
+
+# A listener that cannot bind is fatal. The server used to log the other
+# listeners as started and keep running without the one that failed
+# (charmbracelet/soft-serve#805).
+
+# start soft serve
+exec soft serve &
+# wait for the servers to start
+ensureserverrunning SSH_PORT
+ensureserverrunning HTTP_PORT
+ensureserverrunning GIT_PORT
+ensureserverrunning STATS_PORT
+
+# a second server on the same addresses, with its own data directory
+mkdir second
+env FIRST_DATA_PATH=$SOFT_SERVE_DATA_PATH
+env SOFT_SERVE_DATA_PATH=$WORK/second
+! exec soft serve
+stderr 'server error: .* on localhost:[0-9]+: '
+[!windows] stderr 'address already in use'
+
+# the first one is untouched
+env SOFT_SERVE_DATA_PATH=$FIRST_DATA_PATH
+soft repo create still-here
+soft repo list
+stdout 'still-here'
+
+# stop the server
+[windows] stopserver
