@@ -60,8 +60,12 @@ ever fix it. Found a problem here? Please report it privately first, through
 
 ## Installation
 
-There are no packages or release binaries yet, so for now you build it. You
-need `git`, Go, and Node with `pnpm` for the web UI.
+**Download a binary.** Each [release](https://ssws.dev/r/ssws/soft?tab=releases)
+has archives for Linux, macOS, FreeBSD and Windows, with the web UI built in,
+and a `checksums.txt`. Unpack one and you have `soft`. You also need `git`
+on the machine.
+
+**Or build it.** You need `git`, Go, and Node with `pnpm` for the web UI.
 
 ```bash
 git clone https://ssws.dev/ssws/soft.git
@@ -70,7 +74,7 @@ make build        # builds the web UI, then one binary: ./soft
 ./soft --version
 ```
 
-Or let Go fetch and build it:
+**Or let Go fetch and build it:**
 
 ```bash
 go install ssws.dev/soft/cmd/soft@latest
