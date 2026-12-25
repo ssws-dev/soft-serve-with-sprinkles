@@ -282,6 +282,14 @@ func (r *Runner) runOne(ctx context.Context, job Job) {
 		r.logger.Error("create run dir", "dir", dir, "err", err)
 		return
 	}
+	// Recorded before the log exists, so a run page can always tell which
+	// repository an in-flight run belongs to (result.json comes at the end).
+	if data, err := json.Marshal(job); err == nil {
+		if err := os.WriteFile(filepath.Join(dir, "job.json"), data, 0o644); err != nil {
+			r.logger.Error("write job", "dir", dir, "err", err)
+			return
+		}
+	}
 	logf, err := os.Create(filepath.Join(dir, "log.txt"))
 	if err != nil {
 		r.logger.Error("create run log", "dir", dir, "err", err)
@@ -384,6 +392,35 @@ func (r *Runner) RunResult(runID string) (*Result, bool) {
 		return nil, false
 	}
 	return &res, true
+}
+
+// RunRepo returns the repository a run belongs to, as recorded in the run
+// dir: job.json from the start of the run, or result.json for runs made
+// before job.json existed. The directory name is never turned back into a
+// repository name, because "a__b" is both a/b and the repository a__b. ok is
+// false for a malformed ID and for a run with neither file.
+func (r *Runner) RunRepo(runID string) (string, bool) {
+	parts := strings.Split(runID, "/")
+	if len(parts) != 2 || !runSegmentRe.MatchString(parts[0]) || !runSegmentRe.MatchString(parts[1]) {
+		return "", false
+	}
+	dir := filepath.Join(r.cfg.Workdir, "runs", parts[0], parts[1])
+	for _, name := range []string{"job.json", "result.json"} {
+		data, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			continue
+		}
+		var job Job
+		if err := json.Unmarshal(data, &job); err != nil || !repoRe.MatchString(job.Repo) {
+			continue
+		}
+		// A run dir only ever holds runs of the repository it is named for.
+		if repoDir(job.Repo) != parts[0] {
+			return "", false
+		}
+		return job.Repo, true
+	}
+	return "", false
 }
 
 // ListRuns returns up to limit completed runs, newest first. Runs still in

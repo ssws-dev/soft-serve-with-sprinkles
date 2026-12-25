@@ -30,10 +30,13 @@ const TriggerSecretHeader = "X-Runner-Secret"
 //	GET  /runs/{repo}/{run}/artifacts/{name} one uploaded artifact (download)
 //	GET  /healthz
 //
-// The /runs pages carry no auth of their own — v1 relies on network
-// placement (bind the listener to an internal interface).
+// The /runs pages show a run only to a visitor who may read its repository
+// on the forge (see Access). Everyone else gets the answer an unknown run
+// gets, and /runs lists only what the visitor may see.
 type Server struct {
 	Runner *Runner
+	// Access decides who sees which runs. Nil shows nothing.
+	Access *Access
 	// TriggerSecret guards /trigger; empty disables the path.
 	TriggerSecret string
 	// WebhookSecret verifies X-SoftServe-Signature; empty disables /webhook.
@@ -121,8 +124,42 @@ func (s *Server) handleTrigger(w http.ResponseWriter, r *http.Request) {
 	s.enqueue(w, job, false)
 }
 
-func (s *Server) handleRunList(w http.ResponseWriter, _ *http.Request) {
-	runs := s.Runner.ListRuns(100)
+// runFor resolves the run a request names and checks the visitor may see
+// it. A run that does not exist and a run the visitor may not see get the
+// same 404. done means a response has already been written.
+func (s *Server) runFor(w http.ResponseWriter, r *http.Request, redirect bool) (runID string, done bool) {
+	runID = r.PathValue("repo") + "/" + r.PathValue("run")
+	repo, ok := s.Runner.RunRepo(runID)
+	if !ok {
+		http.NotFound(w, r)
+		return "", true
+	}
+	ok, done = s.Access.Admit(w, r, repo, redirect)
+	if !ok {
+		http.NotFound(w, r)
+		return "", true
+	}
+	return runID, done
+}
+
+func (s *Server) handleRunList(w http.ResponseWriter, r *http.Request) {
+	// Filter before truncating, so runs the visitor may not see cannot push
+	// the ones they may off the page.
+	var runs []RunInfo
+	allowed := map[string]bool{}
+	for _, run := range s.Runner.ListRuns(0) {
+		ok, seen := allowed[run.Repo]
+		if !seen {
+			ok = s.Access.Allowed(r, run.Repo)
+			allowed[run.Repo] = ok
+		}
+		if ok {
+			runs = append(runs, run)
+		}
+		if len(runs) == 100 {
+			break
+		}
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	var b strings.Builder
 	b.WriteString(`<!doctype html><title>sprinkle-runner</title>` +
@@ -154,7 +191,13 @@ func (s *Server) handleRunList(w http.ResponseWriter, _ *http.Request) {
 // (the "view raw" link and any tooling), ?partial=1 returns just the rendered
 // log body for the in-flight poll, and otherwise the full themed page.
 func (s *Server) handleRunLog(w http.ResponseWriter, r *http.Request) {
-	runID := r.PathValue("repo") + "/" + r.PathValue("run")
+	q := r.URL.Query()
+	// Only the full page redirects a grant away; raw and partial fetches
+	// are made by tools and scripts and are answered in place.
+	runID, done := s.runFor(w, r, q.Get("raw") == "" && q.Get("partial") == "")
+	if done {
+		return
+	}
 	path, ok := s.Runner.LogPath(runID)
 	if !ok {
 		http.NotFound(w, r)
@@ -191,7 +234,10 @@ func (s *Server) handleRunLog(w http.ResponseWriter, r *http.Request) {
 // disposition plus nosniff keeps an uploaded HTML file from running in this
 // origin.
 func (s *Server) handleArtifact(w http.ResponseWriter, r *http.Request) {
-	runID := r.PathValue("repo") + "/" + r.PathValue("run")
+	runID, done := s.runFor(w, r, false)
+	if done {
+		return
+	}
 	name := r.PathValue("name")
 	path, ok := s.Runner.ArtifactPath(runID, name)
 	if !ok {

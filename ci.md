@@ -437,7 +437,7 @@ makes a red visual-regression or e2e run debuggable from the browser
   is no size cap: a workflow that uploads a lot fills the disk 20 runs at a
   time.
 - They are served as attachments with `nosniff`, never rendered inline, and
-  carry no more auth than the run pages do. Don't upload secrets.
+  are shown to whoever may see the run (below). Don't upload secrets.
 - act's server listens on the host for the length of the run and takes
   uploads without auth. `-artifact-addr` (`SPRINKLE_ARTIFACT_ADDR`) pins the
   address it binds and advertises to job containers, e.g. the Docker bridge
@@ -458,10 +458,67 @@ Serve **webhook** against its `/webhook` endpoint (`-webhook-secret`, HMAC
 verified per the format above — and remember the SSRF wall: the webhook URL must
 resolve public).
 
-> ⚠️ The `/runs` log pages have **no auth** in this version — network placement
-> is the control. Bind `-listen` to an internal interface; don't put the
-> listener itself behind the public front door unless your workflow logs are
-> fit for the public.
+#### Who can see a run
+
+A run's log and artifacts can hold whatever the repository holds, so the
+runner shows a run only to someone the forge would let read the repository.
+Everyone else gets the answer a run that does not exist gets, and `GET /runs`
+lists only what the visitor may see. There are two ways in:
+
+- **The repository is readable by anyone.** The runner asks the forge
+  (`-api-url`), with no credentials, whether the repository exists, and
+  remembers the answer for a minute. Runs of public repositories need nothing
+  else.
+- **A run grant.** For a repository an anonymous visitor cannot read, the
+  forge attaches a short-lived grant to the status link whenever it hands the
+  status to someone who may read the repository. The runner checks the grant,
+  swaps it for a cookie scoped to that one repository, and redirects to the
+  clean address. A grant lasts an hour and names one repository; it is not a
+  login, and the visitor's forge token never reaches the runner, which is the
+  point: the runner is the machine that executes workflow code.
+
+Grants need one shared secret, set on both sides:
+
+```bash
+SECRET=$(openssl rand -hex 32)
+
+# the runner
+sprinkle-runner ... -api-url http://localhost:23232 \
+  -public-url https://ci.example.com -grant-secret "$SECRET"
+```
+
+```yaml
+# the forge's config.yaml (or SOFT_SERVE_STATUSES_RUNNER_URL / _GRANT_SECRET)
+statuses:
+  runner_url: "https://ci.example.com"   # the runner's -public-url
+  grant_secret: "<the same secret>"
+```
+
+`runner_url` is there so grants are only attached to links that point at your
+runner: a status can carry any `target_url`, and a grant should not travel to
+wherever one happens to point.
+
+Things to know:
+
+- **Scripts** get the same links from `GET /api/v1/repos/{repo}/statuses`.
+  With a token that can read the repository, the `targetUrl` already carries
+  the grant, so `curl "$targetUrl&raw=1"` works. `?raw=1`, `?partial=1` and
+  artifact downloads are answered in place; only the full page redirects.
+- **A link with a grant in it is a key for an hour.** Anyone you paste it to
+  can read that repository's runs until it expires. The address the page
+  redirects to is safe to share: it works only for people who can already
+  see the run.
+- **An open log page stops updating when the grant expires.** Go back to the
+  commit on the forge and click through again.
+- **Without `-grant-secret`** only runs of repositories anyone can read are
+  shown. **Without `-api-url`** nothing is shown, because the runner has
+  nobody to ask.
+- **`-runs-public`** (`SPRINKLE_RUNS_PUBLIC=1`) switches all of this off and
+  shows every run to anyone who can reach the listener. That is what every
+  version before this one did; keep it only where the listener itself is
+  private and every repository's logs are fit for everyone on that network.
+- `POST /trigger` and `POST /webhook` keep their own secrets and are not
+  affected.
 
 ---
 

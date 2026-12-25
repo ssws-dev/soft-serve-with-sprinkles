@@ -243,7 +243,7 @@ func newTestServer(t *testing.T, triggerSecret, webhookSecret string, allowlist 
 	t.Helper()
 	fake := &fakeExecutor{}
 	r := newTestRunner(t, Config{Concurrency: 1, QueueSize: 16, Allowlist: allowlist}, fake)
-	return &Server{Runner: r, TriggerSecret: triggerSecret, WebhookSecret: webhookSecret}, fake
+	return &Server{Runner: r, TriggerSecret: triggerSecret, WebhookSecret: webhookSecret, Access: &Access{Public: true}}, fake
 }
 
 func postTrigger(srv *Server, secret string, body string) *httptest.ResponseRecorder {

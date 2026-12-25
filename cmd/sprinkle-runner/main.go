@@ -88,6 +88,8 @@ func main() {
 		apiURL        = flag.String("api-url", envOr("SPRINKLE_API_URL", ""), "Soft Serve base URL for commit-status reporting (empty disables)")
 		statusToken   = flag.String("status-token", envOr("SPRINKLE_STATUS_TOKEN", ""), "write-access token for statuses (defaults to -clone-token)")
 		publicURL     = flag.String("public-url", envOr("SPRINKLE_PUBLIC_URL", ""), "this runner's reachable base URL, used as status target_url")
+		grantSecret   = flag.String("grant-secret", envOr("SPRINKLE_GRANT_SECRET", ""), "secret shared with the forge (statuses.grant_secret) for run grants, which let readers of a private repo see its runs")
+		runsPublic    = flag.Bool("runs-public", envOrBool("SPRINKLE_RUNS_PUBLIC", false), "show every run, log and artifact to anyone who can reach the listener, without asking the forge")
 	)
 	flag.Parse()
 
@@ -155,8 +157,23 @@ func main() {
 		Allowlist:   allowlist,
 	}, exec, reporter, logger)
 
+	switch {
+	case *runsPublic:
+		logger.Warn("-runs-public: every run, log and artifact is shown to anyone who can reach the listener")
+	case *apiURL == "":
+		logger.Warn("run pages show nothing: without -api-url the runner cannot ask the forge who may read a repo (or pass -runs-public)")
+	case *grantSecret == "":
+		logger.Warn("no -grant-secret: only runs of repos anyone can read are shown; runs of private repos are hidden")
+	}
+
 	srv := &runner.Server{
-		Runner:        run,
+		Runner: run,
+		Access: &runner.Access{
+			Public:        *runsPublic,
+			Secret:        *grantSecret,
+			ForgeURL:      *apiURL,
+			SecureCookies: strings.HasPrefix(*publicURL, "https://"),
+		},
 		TriggerSecret: *triggerSecret,
 		WebhookSecret: *webhookSecret,
 		Logger:        logger,

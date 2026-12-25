@@ -63,7 +63,7 @@ func TestArtifactsStoredListedAndServed(t *testing.T) {
 		t.Errorf("size = %d", arts[1].Size)
 	}
 
-	srv := httptest.NewServer((&Server{Runner: r, TriggerSecret: "s"}).Handler())
+	srv := httptest.NewServer((&Server{Runner: r, TriggerSecret: "s", Access: &Access{Public: true}}).Handler())
 	defer srv.Close()
 
 	resp, err := http.Get(srv.URL + "/runs/" + runID + "/artifacts/test-results.zip")
@@ -98,7 +98,7 @@ func TestArtifactsStoredListedAndServed(t *testing.T) {
 func TestArtifactDownloadRejectsUnknownAndTraversal(t *testing.T) {
 	exec := &uploadingExecutor{files: map[string]string{"1/a/a.zip": "x"}}
 	r, runID := runOnce(t, Config{Artifacts: true}, exec)
-	srv := httptest.NewServer((&Server{Runner: r, TriggerSecret: "s"}).Handler())
+	srv := httptest.NewServer((&Server{Runner: r, TriggerSecret: "s", Access: &Access{Public: true}}).Handler())
 	defer srv.Close()
 
 	for _, name := range []string{"nope.zip", "log.txt", "result.json", "..%2Fresult.json", "..%2F..%2Flog.txt"} {
