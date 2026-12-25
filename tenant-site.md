@@ -149,6 +149,22 @@ curl -s https://acme.example/ | grep -c __SKIN__             # 1: skin inlined b
 Open it in a browser in light and dark mode. From now on, editing the landing
 page is a push to the landing repo; nothing on the server changes.
 
+## Go modules under the tenant's name
+
+A tenant host answers Go's `?go-get=1` lookup under its own hostname, and
+without the prefix. With the block above, a module whose `go.mod` says
+`module acme.example/widget` and that lives in the repository `acme/widget`
+installs with:
+
+```sh
+go install acme.example/widget/cmd/widget@latest
+```
+
+The answer points Go at `https://acme.example/acme/widget.git`, so the tenant
+host must be reachable over HTTPS on the default port and the repository must
+be public. The full name (`acme.example/acme/widget`) is answered too, and
+wins if both spellings name a repository.
+
 ## Rollback
 
 Each step undoes independently: DNS back to the previous target; remove the
@@ -160,10 +176,10 @@ tenant block.
 
 - **URLs keep the prefix.** `acme.example/r/acme/widget`, clone
   `https://acme.example/acme/widget.git`.
-- **`http.public_url` is per instance.** `?go-get=1` import roots, LFS hrefs
-  and the clone URL printed by `repo create` still name the instance's own
-  host. HTTPS clone through the tenant host works because the web UI builds
-  clone URLs from the page origin.
+- **`http.public_url` is per instance.** LFS hrefs and the clone URL printed
+  by `repo create` still name the instance's own host. HTTPS clone through
+  the tenant host works because the web UI builds clone URLs from the page
+  origin.
 - **The SSH hint uses the page hostname.** The repo page prints
   `ssh://acme.example:23231/...`, which is only right if SSH is reachable on
   that name.

@@ -18,6 +18,7 @@ soft repo create example/foo -d tenant-repo
 soft repo create example/sub/deep -d nested-tenant-repo
 soft repo create other/bar -d someone-else
 soft repo create examples -d prefix-lookalike
+soft repo create example/hidden -p -d private-tenant-repo
 
 # the bare host sees everything
 curl http://localhost:$HTTP_PORT/api/v1/repos
@@ -66,6 +67,26 @@ curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/other/bar?go-get=1
 stderr '404'
 curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/example/foo?go-get=1
 stderr '200'
+stdout 'content="example.test/example/foo git http://example.test/example/foo.git"'
+
+# go-get on the tenant host also answers without the prefix, under the
+# tenant's own name, so a module can be called example.test/foo
+curl -H 'Host: example.test' http://localhost:$HTTP_PORT/foo/cmd/tool?go-get=1
+stdout 'content="example.test/foo git http://example.test/example/foo.git"'
+curl -H 'Host: example.test' http://localhost:$HTTP_PORT/sub/deep?go-get=1
+stdout 'content="example.test/sub/deep git http://example.test/example/sub/deep.git"'
+# ...but not for repositories outside the prefix, nor on the bare host
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/bar?go-get=1
+stderr '404'
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/examples?go-get=1
+stderr '404'
+curl -v http://localhost:$HTTP_PORT/foo?go-get=1
+stderr '404'
+# a private repository answers like a missing one, with or without the prefix
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/hidden?go-get=1
+stderr '404'
+curl -v -H 'Host: example.test' http://localhost:$HTTP_PORT/example/hidden?go-get=1
+stderr '404'
 
 # cloning through the tenant host: allowed inside, refused outside
 git clone -c 'http.extraHeader=Host: example.test' http://localhost:$HTTP_PORT/example/foo foo-clone

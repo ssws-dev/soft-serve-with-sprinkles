@@ -397,12 +397,61 @@ func TestTenantNeverServesAnotherPrefix(t *testing.T) {
 		caller := rapid.SampledFrom([]string{"anonymous", "owner-token"}).Draw(rt, "caller")
 
 		got := f.ask(probe{method: http.MethodGet, path: path, host: "tenant.test", caller: caller}, name)
-		// A go-get may answer for an enclosing repository, but an enclosing
-		// repository inside the prefix means the name is inside it too.
-		if got.code >= 200 && got.code < 300 && !strings.HasPrefix(utils.SanitizeRepo(name), "team/") {
+		if got.code < 200 || got.code >= 300 {
+			return
+		}
+		// A go-get on a tenant host may answer for a name without the
+		// prefix ("secret" is team/secret there), or for an enclosing
+		// repository. Whatever it answers for, the repository it points Go
+		// at must be inside the prefix.
+		if strings.Contains(path, "go-get") {
+			if !goGetStaysInPrefix(got.body, name) {
+				rt.Fatalf("tenant host pointed go-get for %q outside its prefix: %s", name, got.body)
+			}
+			return
+		}
+		if !strings.HasPrefix(utils.SanitizeRepo(name), "team/") {
 			rt.Fatalf("tenant host served %s for %q: %d %s", path, name, got.code, got.body)
 		}
 	})
+}
+
+// goGetStaysInPrefix reports whether a go-get answer from the tenant host
+// points Go at a repository under team/. The fixture replaces the name that
+// was asked for with "<repo>" in bodies, so that is put back first.
+func goGetStaysInPrefix(body, asked string) bool {
+	return strings.Contains(strings.ReplaceAll(body, "<repo>", asked), " git http://tenant.test/team/")
+}
+
+// The names a tenant's go-get must and must not answer for, spelled out:
+// the property test above only meets them by chance.
+func TestTenantGoGetWithAndWithoutThePrefix(t *testing.T) {
+	f := newSameAnswerFixture(t)
+	for _, tc := range []struct {
+		name, caller string
+		want         int
+		clone        string
+	}{
+		{"team/secret", "owner-token", 200, "http://tenant.test/team/secret.git"},
+		{"secret", "owner-token", 200, "http://tenant.test/team/secret.git"},
+		{"secret/cmd/tool", "owner-token", 200, "http://tenant.test/team/secret.git"},
+		{"secret", "anonymous", 404, ""},
+		{"team/secret", "anonymous", 404, ""},
+		{"missing", "owner-token", 404, ""},
+		{"other/public", "owner-token", 404, ""},
+		{"public", "owner-token", 404, ""},
+		{"team", "owner-token", 404, ""},
+		{"", "owner-token", 404, ""},
+	} {
+		got := f.ask(probe{method: http.MethodGet, path: "/%s?go-get=1", host: "tenant.test", caller: tc.caller}, tc.name)
+		if got.code != tc.want {
+			t.Errorf("%s as %s: got %d, want %d", tc.name, tc.caller, got.code, tc.want)
+			continue
+		}
+		if body := strings.ReplaceAll(got.body, "<repo>", tc.name); tc.clone != "" && !strings.Contains(body, " git "+tc.clone+`"`) {
+			t.Errorf("%s as %s: want clone URL %s, got %s", tc.name, tc.caller, tc.clone, body)
+		}
+	}
 }
 
 func basic(user, pass string) string {

@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"strings"
 	"text/template"
 
 	"charm.land/log/v2"
@@ -28,11 +29,11 @@ var repoIndexHTMLTpl = template.Must(template.New("index").Parse(`<!DOCTYPE html
 <html lang="en">
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8"/>
-    <meta http-equiv="refresh" content="0; url=https://godoc.org/{{ .ImportRoot }}/{{.Repo}}">
-    <meta name="go-import" content="{{ .ImportRoot }}/{{ .Repo }} git {{ .Config.HTTP.PublicURL }}/{{ .Repo }}.git">
+    <meta http-equiv="refresh" content="0; url=https://godoc.org/{{ .ImportRoot }}/{{.Import}}">
+    <meta name="go-import" content="{{ .ImportRoot }}/{{ .Import }} git {{ .CloneBase }}/{{ .Repo }}.git">
 </head>
 <body>
-Redirecting to docs at <a href="https://godoc.org/{{ .ImportRoot }}/{{ .Repo }}">godoc.org/{{ .ImportRoot }}/{{ .Repo }}</a>...
+Redirecting to docs at <a href="https://godoc.org/{{ .ImportRoot }}/{{ .Import }}">godoc.org/{{ .ImportRoot }}/{{ .Import }}</a>...
 </body>
 </html>
 `))
@@ -53,44 +54,68 @@ func GoGetHandler(w http.ResponseWriter, r *http.Request) {
 	// https://golang.org/cmd/go/#hdr-Remote_import_paths
 	// https://go.dev/ref/mod#vcs-branch
 	if r.URL.Query().Get("go-get") == "1" {
-		repo := repo
 		importRoot, err := url.Parse(cfg.HTTP.PublicURL)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
+		}
+		root, cloneBase := importRoot.Host, cfg.HTTP.PublicURL
+
+		// On a white-labeled host the module lives under that host's name,
+		// not the instance's: `go get tenant.example/...` only accepts an
+		// answer whose import prefix starts with the host it asked. The
+		// host comes from the tenant's configured list (the request matched
+		// it), never raw from the Host header.
+		tenant := tenantFromContext(ctx)
+		if tenant != nil {
+			root = config.NormalizeHost(r.Host)
+			cloneBase = importRoot.Scheme + "://" + root
 		}
 
 		// Find the closest repository the caller can read; skip the rest.
 		// On a white-labeled host, repositories outside the tenant's prefix
 		// are skipped like any other the caller cannot read.
 		user := proto.UserFromContext(ctx)
-		for {
-			if _, err := be.Repository(ctx, repo); err == nil && tenantAllows(r, repo) && be.AccessLevelForUser(ctx, repo, user) >= access.ReadOnlyAccess {
-				break
+		readable := func(name string) bool {
+			if name == "" {
+				return false
 			}
+			_, err := be.Repository(ctx, name)
+			return err == nil && tenantAllows(r, name) && be.AccessLevelForUser(ctx, name, user) >= access.ReadOnlyAccess
+		}
 
-			if repo == "" || repo == "." || repo == "/" {
-				renderNotFound(w, r)
-				return
-			}
+		// The import path is the repository's full name, as on the bare
+		// instance.
+		name, found := closestRepo(repo, readable)
+		importPath := name
 
-			// Keep the name canonical on the way up, so the access check,
-			// the tenant check and the lookup all judge the same spelling.
-			if parent := utils.SanitizeRepo(path.Dir(repo)); parent != repo {
-				repo = parent
-			} else {
-				repo = ""
+		// A tenant host also answers without its prefix: with the prefix
+		// "acme/", tenant.example/widget is the repository acme/widget.
+		// The full name wins when both spellings name a repository.
+		if !found && tenant != nil {
+			if short := utils.SanitizeRepo(repo); short != "" {
+				if name, found = closestRepo(tenant.Prefix+short, readable); found {
+					importPath = strings.TrimPrefix(name, tenant.Prefix)
+				}
 			}
 		}
 
+		if !found {
+			renderNotFound(w, r)
+			return
+		}
+		repo = name
+
 		if err := repoIndexHTMLTpl.Execute(w, struct {
 			Repo       string
-			Config     *config.Config
+			Import     string
+			CloneBase  string
 			ImportRoot string
 		}{
-			Repo:       utils.SanitizeRepo(repo),
-			Config:     cfg,
-			ImportRoot: importRoot.Host,
+			Repo:       name,
+			Import:     importPath,
+			CloneBase:  cloneBase,
+			ImportRoot: root,
 		}); err != nil {
 			logger.Error("failed to render go get template", "err", err)
 			renderInternalServerError(w, r)
@@ -102,4 +127,23 @@ func GoGetHandler(w http.ResponseWriter, r *http.Request) {
 	}
 
 	renderNotFound(w, r)
+}
+
+// closestRepo walks up from name to the nearest path that ok accepts and
+// returns it in canonical form. Each step is canonical, so the lookup, the
+// access check and the tenant check all judge the same spelling.
+func closestRepo(name string, ok func(string) bool) (string, bool) {
+	for {
+		if c := utils.SanitizeRepo(name); ok(c) {
+			return c, true
+		}
+		if name == "" || name == "." || name == "/" {
+			return "", false
+		}
+		if parent := utils.SanitizeRepo(path.Dir(name)); parent != name {
+			name = parent
+		} else {
+			name = ""
+		}
+	}
 }

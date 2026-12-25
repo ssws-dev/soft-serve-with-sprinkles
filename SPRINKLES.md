@@ -360,8 +360,12 @@ What a request on `code.example.com` gets:
 - **The same URLs.** This is the lite version: names and links keep the prefix
   (`code.example.com/r/example/foo`, clone `https://code.example.com/example/foo.git`). The web
   home page roots its folder view at the prefix so there is no lonely `example/` folder to click
-  through. Prefix-less URLs and per-tenant `http.public_url` (go-get import root, LFS hrefs, JWT
+  through. Prefix-less URLs and per-tenant `http.public_url` (LFS hrefs, JWT
   issuer) are a possible follow-up, not part of this.
+- **Go modules under its own name.** `?go-get=1` on a tenant host answers with that host as the
+  import root, and also without the prefix: `code.example.com/foo` resolves to the repository
+  `example/foo`, so a module can be named after the tenant's domain. See
+  [tenant-site.md](tenant-site.md#go-modules-under-the-tenants-name).
 - **A landing page, optionally.** For a project site that is "a pitch plus links to the repos"
   rather than a full website, point the tenant at a Markdown file in one of its own repositories:
 
