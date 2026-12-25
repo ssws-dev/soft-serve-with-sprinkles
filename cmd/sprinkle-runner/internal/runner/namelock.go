@@ -3,13 +3,11 @@ package runner
 import (
 	"context"
 	"crypto/sha256"
-	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"sort"
-	"syscall"
 	"time"
 
 	"gopkg.in/yaml.v3"
@@ -84,13 +82,13 @@ func lockWorkflowNames(ctx context.Context, dir string, names []string, logw io.
 		held = append(held, f)
 		waiting := false
 		for {
-			err := syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
-			if err == nil {
-				break
-			}
-			if !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+			locked, err := tryLockFile(f)
+			if err != nil {
 				unlock()
 				return nil, fmt.Errorf("lock workflow %q: %w", name, err)
+			}
+			if locked {
+				break
 			}
 			if !waiting {
 				waiting = true

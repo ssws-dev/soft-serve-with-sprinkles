@@ -2,7 +2,7 @@ module github.com/charmbracelet/soft-serve
 
 go 1.26.6
 
-toolchain go1.26.10
+toolchain go1.26.12
 
 require (
 	charm.land/bubbles/v2 v2.2.2
