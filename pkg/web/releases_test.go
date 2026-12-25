@@ -58,7 +58,7 @@ func TestSaveListAssetsRoundtrip(t *testing.T) {
 	}
 
 	// nested repo names map to nested directories
-	stored := filepath.Join(dataPath, "releases", "owner", "repo", "v1.0.0", "app.tar.gz")
+	stored := filepath.Join(dataPath, "releases", "owner", "repo.git", "v1.0.0", "app.tar.gz")
 	got, err := os.ReadFile(stored)
 	if err != nil {
 		t.Fatal(err)
@@ -99,7 +99,7 @@ func TestSaveAssetCap(t *testing.T) {
 		t.Fatalf("err = %v, want errAssetTooLarge", err)
 	}
 	// nothing left behind — no asset, no temp residue
-	entries, err := os.ReadDir(filepath.Join(dataPath, "releases", "r", "v1"))
+	entries, err := os.ReadDir(filepath.Join(dataPath, "releases", "r.git", "v1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestSaveAssetCap(t *testing.T) {
 
 func TestListAssetsSkipsTempAndOddEntries(t *testing.T) {
 	dataPath := t.TempDir()
-	dir := filepath.Join(dataPath, "releases", "r", "v1")
+	dir := filepath.Join(dataPath, "releases", "r.git", "v1")
 	if err := os.MkdirAll(filepath.Join(dir, "subdir"), 0o755); err != nil {
 		t.Fatal(err)
 	}

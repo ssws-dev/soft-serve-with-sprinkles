@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"charm.land/log/v2"
+	"github.com/charmbracelet/soft-serve/pkg/backend"
 	"github.com/charmbracelet/soft-serve/pkg/config"
 )
 
@@ -22,6 +23,17 @@ type HTTPServer struct {
 func NewHTTPServer(ctx context.Context) (*HTTPServer, error) {
 	cfg := config.FromContext(ctx)
 	logger := log.FromContext(ctx)
+
+	// Release assets stored by an older version are filed under the current
+	// layout before the first request can look for them.
+	if be := backend.FromContext(ctx); be != nil {
+		if n, err := be.MigrateReleases(ctx); err != nil {
+			logger.Error("failed to migrate release assets", "err", err)
+		} else if n > 0 {
+			logger.Info("migrated release assets to the current layout", "assets", n)
+		}
+	}
+
 	s := &HTTPServer{
 		ctx: ctx,
 		cfg: cfg,

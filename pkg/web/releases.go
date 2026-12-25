@@ -3,14 +3,14 @@ package web
 // Release assets (forge-parity.md § Releases v2): files attached to an
 // existing git tag, stored on the filesystem under the data path — no DB.
 //
-// Layout: $SOFT_SERVE_DATA_PATH/releases/<repo>/<tag>/<name>. The repo part
-// is the canonical (sanitized, already-authorized) repo name and may nest
+// Layout: $SOFT_SERVE_DATA_PATH/releases/<repo>.git/<tag>/<name> (see
+// backend.ReleasesDir for why the suffix matters). The repo part is the
+// canonical (sanitized, already-authorized) repo name and may nest
 // directories like the repos tree does; tag and asset name must each be a
 // single safe path segment, validated hard — rejected, never cleaned.
 //
-// Known gap, documented in forge-parity.md: deleting or renaming a repo does
-// not touch its releases directory, so orphaned assets remain on disk under
-// the old name until removed manually.
+// The assets follow the repository: the backend removes them when it is
+// deleted and moves them when it is renamed.
 
 import (
 	"errors"
@@ -40,7 +40,7 @@ func validAssetSegment(s string) bool {
 
 // assetDir is the on-disk directory holding one tag's assets.
 func assetDir(dataPath, repo, tag string) string {
-	return filepath.Join(dataPath, "releases", filepath.FromSlash(repo), tag)
+	return filepath.Join(backend.ReleasesDir(dataPath, repo), tag)
 }
 
 type assetMeta struct {

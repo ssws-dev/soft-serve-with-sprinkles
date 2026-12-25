@@ -106,6 +106,10 @@ func claimRepoPath(rp string) error {
 func (d *Backend) registerRepository(ctx context.Context, name string, user proto.User, opts proto.RepositoryOptions) (proto.Repository, error) {
 	rp := d.repoPath(name)
 
+	// The caller has just claimed this name, so any release assets filed
+	// under it are left over from a repository that is gone.
+	d.removeReleases(name)
+
 	var userID int64
 	if user != nil {
 		userID = user.ID()
@@ -416,6 +420,10 @@ func (d *Backend) DeleteRepository(ctx context.Context, name string) error {
 		return wrapRepoError(err)
 	}
 
+	// The assets are keyed by name; leaving them would hand them to the
+	// next repository created under it.
+	d.removeReleases(name)
+
 	if wh == nil {
 		return nil
 	}
@@ -471,6 +479,8 @@ func (d *Backend) RenameRepository(ctx context.Context, oldName string, newName 
 	}); err != nil {
 		return wrapRepoError(err)
 	}
+
+	d.moveReleases(oldName, newName)
 
 	user := proto.UserFromContext(ctx)
 	repo, err := d.Repository(ctx, newName)

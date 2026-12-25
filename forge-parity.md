@@ -60,13 +60,15 @@ Anyone using **goreleaser** or `git tag -a` today gets a Releases page for free.
 
 - `PUT /api/v1/repos/{repo}/releases/{tag}/assets/{name}` — token-auth'd, write access required;
   404 for tags that don't exist; re-uploading a name replaces it. Files land in
-  `$SOFT_SERVE_DATA_PATH/releases/<repo>/<tag>/` (backed up with the data dir, like hooks and
+  `$SOFT_SERVE_DATA_PATH/releases/<repo>.git/<tag>/` (backed up with the data dir, like hooks and
   LFS). Size cap: `releases.max_asset_size` in config.yaml (default 512 MiB,
   `SOFT_SERVE_RELEASES_MAX_ASSET_SIZE` env) — over-cap uploads get 413. Tag and asset names must
   be single safe path segments (no separators, no leading dots) — anything else is rejected 400.
 - `GET …/assets/{name}` — streamed download under normal read rules; the releases list carries
   `assets: [{name, size}]` and the web UI Releases tab renders an Assets section per release.
-- Known gap: deleting/renaming a repo orphans `$DATA_PATH/releases/<old-name>` — remove manually.
+- Assets follow the repository: deleting it removes them, renaming it moves them, and a new
+  repository never inherits assets left under its name. Assets from the first layout
+  (`releases/<repo>/<tag>/`) are moved on server start.
 
 #### Publishing from goreleaser (verified recipe)
 
