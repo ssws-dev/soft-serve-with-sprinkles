@@ -9,18 +9,18 @@ import (
 
 	"charm.land/log/v2"
 	"github.com/charmbracelet/colorprofile"
-	"github.com/charmbracelet/soft-serve/cmd/soft/admin"
-	"github.com/charmbracelet/soft-serve/cmd/soft/browse"
-	"github.com/charmbracelet/soft-serve/cmd/soft/hook"
-	"github.com/charmbracelet/soft-serve/cmd/soft/serve"
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	logr "github.com/charmbracelet/soft-serve/pkg/log"
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
-	"github.com/charmbracelet/soft-serve/pkg/version"
 	mcobra "github.com/muesli/mango-cobra"
 	"github.com/muesli/roff"
 	"github.com/spf13/cobra"
 	"go.uber.org/automaxprocs/maxprocs"
+	"ssws.dev/soft/cmd/soft/admin"
+	"ssws.dev/soft/cmd/soft/browse"
+	"ssws.dev/soft/cmd/soft/hook"
+	"ssws.dev/soft/cmd/soft/serve"
+	"ssws.dev/soft/pkg/config"
+	logr "ssws.dev/soft/pkg/log"
+	"ssws.dev/soft/pkg/ui/common"
+	"ssws.dev/soft/pkg/version"
 )
 
 var (

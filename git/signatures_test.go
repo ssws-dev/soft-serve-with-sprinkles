@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/git"
 	gossh "golang.org/x/crypto/ssh"
+	"ssws.dev/soft/git"
 )
 
 // sigFixture builds a repo with one SSH-signed commit and one unsigned

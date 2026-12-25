@@ -7,13 +7,13 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/charmbracelet/soft-serve/pkg/backend"
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/hooks"
-	"github.com/charmbracelet/soft-serve/pkg/store"
-	"github.com/charmbracelet/soft-serve/pkg/store/database"
 	"github.com/spf13/cobra"
+	"ssws.dev/soft/pkg/backend"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/hooks"
+	"ssws.dev/soft/pkg/store"
+	"ssws.dev/soft/pkg/store/database"
 )
 
 // InitBackendContext initializes the backend context.

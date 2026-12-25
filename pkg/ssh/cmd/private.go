@@ -3,9 +3,9 @@ package cmd
 import (
 	"strconv"
 
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/backend"
 	"github.com/spf13/cobra"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/backend"
 )
 
 func privateCommand() *cobra.Command {

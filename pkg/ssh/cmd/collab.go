@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/backend"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
 	"github.com/spf13/cobra"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/backend"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/proto"
 )
 
 func collabCommand() *cobra.Command {

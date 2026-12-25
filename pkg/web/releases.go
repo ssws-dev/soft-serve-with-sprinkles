@@ -22,11 +22,11 @@ import (
 	"sort"
 
 	"charm.land/log/v2"
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/backend"
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"github.com/gorilla/mux"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/backend"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/utils"
 )
 
 // assetSegmentRe accepts one safe path segment: it must start alphanumeric

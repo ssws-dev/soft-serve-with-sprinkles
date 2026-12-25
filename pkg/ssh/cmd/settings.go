@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"strconv"
 
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/backend"
-	"github.com/charmbracelet/soft-serve/pkg/config"
 	"github.com/spf13/cobra"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/backend"
+	"ssws.dev/soft/pkg/config"
 )
 
 // SettingsCommand returns a command that manages server settings.

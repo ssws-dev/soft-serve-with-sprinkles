@@ -6,8 +6,8 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/config"
 	"github.com/gorilla/mux"
+	"ssws.dev/soft/pkg/config"
 )
 
 // The landing endpoint's repo-reading path is covered end to end by

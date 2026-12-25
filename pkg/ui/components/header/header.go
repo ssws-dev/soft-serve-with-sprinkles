@@ -4,7 +4,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
+	"ssws.dev/soft/pkg/ui/common"
 )
 
 // Header represents a header component.

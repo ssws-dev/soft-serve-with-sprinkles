@@ -8,15 +8,15 @@ import (
 	"charm.land/log/v2"
 	"charm.land/ssh"
 	"github.com/alecthomas/chroma/v2/lexers"
-	"github.com/charmbracelet/soft-serve/git"
-	"github.com/charmbracelet/soft-serve/pkg/backend"
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/db/models"
-	"github.com/charmbracelet/soft-serve/pkg/store"
-	"github.com/charmbracelet/soft-serve/pkg/ui/keymap"
-	"github.com/charmbracelet/soft-serve/pkg/ui/styles"
 	zone "github.com/lrstanley/bubblezone/v2"
+	"ssws.dev/soft/git"
+	"ssws.dev/soft/pkg/backend"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/db/models"
+	"ssws.dev/soft/pkg/store"
+	"ssws.dev/soft/pkg/ui/keymap"
+	"ssws.dev/soft/pkg/ui/styles"
 )
 
 type contextKey struct {

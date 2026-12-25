@@ -6,8 +6,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/git"
-	"github.com/charmbracelet/soft-serve/pkg/config"
+	"ssws.dev/soft/git"
+	"ssws.dev/soft/pkg/config"
 )
 
 func TestGenerateHooks(t *testing.T) {

@@ -7,13 +7,13 @@ import (
 	"strings"
 	"time"
 
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/db/models"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/sshutils"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"golang.org/x/crypto/ssh"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/db/models"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/sshutils"
+	"ssws.dev/soft/pkg/utils"
 )
 
 // AccessLevel returns the access level of a user for a repository.

@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
 	"github.com/dustin/go-humanize"
+	"ssws.dev/soft/pkg/ui/common"
 )
 
 // activityEntry is one repo's most-recent commit, for the activity feed.

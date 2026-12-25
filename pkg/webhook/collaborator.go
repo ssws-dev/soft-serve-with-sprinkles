@@ -3,10 +3,10 @@ package webhook
 import (
 	"context"
 
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/store"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/store"
 )
 
 // CollaboratorEvent is a collaborator event.

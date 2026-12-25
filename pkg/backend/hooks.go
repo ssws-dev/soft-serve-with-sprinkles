@@ -6,11 +6,11 @@ import (
 	"os"
 	"sync"
 
-	"github.com/charmbracelet/soft-serve/git"
-	"github.com/charmbracelet/soft-serve/pkg/hooks"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/sshutils"
-	"github.com/charmbracelet/soft-serve/pkg/webhook"
+	"ssws.dev/soft/git"
+	"ssws.dev/soft/pkg/hooks"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/sshutils"
+	"ssws.dev/soft/pkg/webhook"
 )
 
 var _ hooks.Hooks = (*Backend)(nil)

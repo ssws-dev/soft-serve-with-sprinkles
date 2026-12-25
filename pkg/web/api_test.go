@@ -3,7 +3,7 @@ package web
 import (
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/db/models"
+	"ssws.dev/soft/pkg/db/models"
 )
 
 func TestOverallState(t *testing.T) {

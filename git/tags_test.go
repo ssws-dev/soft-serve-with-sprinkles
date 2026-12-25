@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/git"
+	"ssws.dev/soft/git"
 )
 
 // runGitAt runs git with a fixed author/committer date so creatordate

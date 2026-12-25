@@ -9,14 +9,14 @@ import (
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/soft-serve/git"
-	"github.com/charmbracelet/soft-serve/pkg/gitbug"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
-	"github.com/charmbracelet/soft-serve/pkg/ui/components/footer"
-	"github.com/charmbracelet/soft-serve/pkg/ui/components/selector"
-	"github.com/charmbracelet/soft-serve/pkg/ui/components/statusbar"
-	"github.com/charmbracelet/soft-serve/pkg/ui/components/tabs"
+	"ssws.dev/soft/git"
+	"ssws.dev/soft/pkg/gitbug"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/ui/common"
+	"ssws.dev/soft/pkg/ui/components/footer"
+	"ssws.dev/soft/pkg/ui/components/selector"
+	"ssws.dev/soft/pkg/ui/components/statusbar"
+	"ssws.dev/soft/pkg/ui/components/tabs"
 )
 
 type state int

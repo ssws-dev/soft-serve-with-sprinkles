@@ -1,4 +1,4 @@
-module github.com/charmbracelet/soft-serve
+module ssws.dev/soft
 
 go 1.26.6
 

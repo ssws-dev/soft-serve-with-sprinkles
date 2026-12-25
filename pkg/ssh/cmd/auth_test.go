@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
 	"github.com/matryer/is"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/proto"
 )
 
 // TestGlobalCommandsIgnoreRepositoryAccess is the regression test for the

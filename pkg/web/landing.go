@@ -3,8 +3,8 @@ package web
 import (
 	"net/http"
 
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/backend"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/backend"
 )
 
 // Tenant landing page: a Markdown file in one of the tenant's own repos that

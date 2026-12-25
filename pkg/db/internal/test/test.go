@@ -5,7 +5,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/db"
+	"ssws.dev/soft/pkg/db"
 )
 
 // OpenSqlite opens a new temp SQLite database for testing.

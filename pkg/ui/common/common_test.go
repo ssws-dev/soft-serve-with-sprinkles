@@ -3,7 +3,7 @@ package common_test
 import (
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
+	"ssws.dev/soft/pkg/ui/common"
 )
 
 func TestIsFileMarkdown(t *testing.T) {

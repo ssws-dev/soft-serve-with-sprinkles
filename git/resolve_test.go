@@ -6,7 +6,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/git"
+	"ssws.dev/soft/git"
 )
 
 func runGit(t *testing.T, dir string, args ...string) {

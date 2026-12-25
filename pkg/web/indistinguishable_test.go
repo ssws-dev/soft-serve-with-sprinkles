@@ -14,12 +14,12 @@ import (
 	"time"
 
 	"github.com/charmbracelet/keygen"
-	"github.com/charmbracelet/soft-serve/pkg/backend"
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"github.com/gorilla/mux"
 	"pgregory.net/rapid"
+	"ssws.dev/soft/pkg/backend"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/utils"
 )
 
 // The rule these tests hold every HTTP surface to:

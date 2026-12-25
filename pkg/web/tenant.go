@@ -4,8 +4,8 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/webui"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/webui"
 )
 
 // Tenants ("white-label lite"). A request's Host header selects at most one

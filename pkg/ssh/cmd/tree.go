@@ -3,12 +3,12 @@ package cmd
 import (
 	"fmt"
 
-	"github.com/charmbracelet/soft-serve/git"
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
 	"github.com/dustin/go-humanize"
 	"github.com/spf13/cobra"
+	"ssws.dev/soft/git"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/ui/common"
 )
 
 // treeCommand returns a command that list file or directory at path.

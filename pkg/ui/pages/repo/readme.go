@@ -6,10 +6,10 @@ import (
 	"charm.land/bubbles/v2/key"
 	"charm.land/bubbles/v2/spinner"
 	tea "charm.land/bubbletea/v2"
-	"github.com/charmbracelet/soft-serve/pkg/backend"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
-	"github.com/charmbracelet/soft-serve/pkg/ui/components/code"
+	"ssws.dev/soft/pkg/backend"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/ui/common"
+	"ssws.dev/soft/pkg/ui/components/code"
 )
 
 // ReadmeMsg is a message sent when the readme is loaded.

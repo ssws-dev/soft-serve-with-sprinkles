@@ -8,8 +8,8 @@ import (
 	"charm.land/bubbles/v2/textinput"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
 	"github.com/sahilm/fuzzy"
+	"ssws.dev/soft/pkg/ui/common"
 )
 
 // findFile opens the fuzzy file finder from anywhere in the repo view.
@@ -166,7 +166,7 @@ func (m fileFinder) view() string {
 	return lipgloss.NewStyle().
 		Border(lipgloss.RoundedBorder()).
 		BorderForeground(lipgloss.Color("240")).
-		Width(width - 2).
+		Width(width-2).
 		Padding(0, 1).
 		Render(content)
 }

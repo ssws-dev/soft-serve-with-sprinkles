@@ -4,12 +4,12 @@ import (
 	"context"
 	"strings"
 
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/db/models"
-	"github.com/charmbracelet/soft-serve/pkg/sshutils"
-	"github.com/charmbracelet/soft-serve/pkg/store"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"golang.org/x/crypto/ssh"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/db/models"
+	"ssws.dev/soft/pkg/sshutils"
+	"ssws.dev/soft/pkg/store"
+	"ssws.dev/soft/pkg/utils"
 )
 
 type userStore struct{}

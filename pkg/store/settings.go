@@ -3,8 +3,8 @@ package store
 import (
 	"context"
 
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/db"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/db"
 )
 
 // SettingStore is an interface for managing settings.

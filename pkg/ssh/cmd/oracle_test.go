@@ -8,10 +8,10 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/backend"
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
 	"github.com/matryer/is"
+	"ssws.dev/soft/pkg/backend"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/proto"
 )
 
 // repoScopedCommands lists every repo subcommand that names an existing

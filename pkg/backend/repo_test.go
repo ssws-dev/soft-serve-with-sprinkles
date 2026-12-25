@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/soft-serve/git"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/ssrf"
 	"github.com/matryer/is"
+	"ssws.dev/soft/git"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/ssrf"
 )
 
 // TestCreateRepositoryAnonymousOwner verifies that a repository created with

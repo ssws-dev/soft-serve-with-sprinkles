@@ -4,10 +4,10 @@ import (
 	"context"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
 	"github.com/matryer/is"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/proto"
 )
 
 // TestRepositoryReflectsDatabase verifies that access checks see a

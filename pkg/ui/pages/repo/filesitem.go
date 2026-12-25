@@ -10,9 +10,9 @@ import (
 	"charm.land/bubbles/v2/list"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	"github.com/charmbracelet/soft-serve/git"
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
 	"github.com/dustin/go-humanize"
+	"ssws.dev/soft/git"
+	"ssws.dev/soft/pkg/ui/common"
 )
 
 // FileItem is a list item for a file.

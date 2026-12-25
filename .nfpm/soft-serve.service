@@ -1,6 +1,6 @@
 [Unit]
 Description=Soft Serve git server 🍦
-Documentation=https://github.com/charmbracelet/soft-serve
+Documentation=https://ssws.dev
 Requires=network-online.target
 After=network-online.target
 

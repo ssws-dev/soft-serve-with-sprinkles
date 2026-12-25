@@ -7,7 +7,7 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/git"
+	"ssws.dev/soft/git"
 )
 
 func TestPktline(t *testing.T) {

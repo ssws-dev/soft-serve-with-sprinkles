@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/charmbracelet/soft-serve/pkg/config"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
+	"ssws.dev/soft/pkg/config"
 )
 
 // StatsServer is a server for collecting and reporting statistics.

@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"pgregory.net/rapid"
+	"ssws.dev/soft/pkg/utils"
 )
 
 // TestTenantAllowsJudgesTheCanonicalName: a tenant allows a name exactly

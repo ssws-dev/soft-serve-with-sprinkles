@@ -3,11 +3,11 @@ package database
 import (
 	"context"
 
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/db/models"
-	"github.com/charmbracelet/soft-serve/pkg/store"
 	"github.com/google/uuid"
 	"github.com/jmoiron/sqlx"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/db/models"
+	"ssws.dev/soft/pkg/store"
 )
 
 type webhookStore struct{}

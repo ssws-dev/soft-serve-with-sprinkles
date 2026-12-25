@@ -4,7 +4,7 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/config"
+	"ssws.dev/soft/pkg/config"
 )
 
 func TestGoodNewLogger(t *testing.T) {

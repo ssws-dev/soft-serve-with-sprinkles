@@ -7,12 +7,12 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/store"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"pgregory.net/rapid"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/store"
+	"ssws.dev/soft/pkg/utils"
 )
 
 func writeAsset(t *testing.T, dir, name, content string) {

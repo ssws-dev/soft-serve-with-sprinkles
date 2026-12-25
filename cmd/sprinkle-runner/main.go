@@ -29,7 +29,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/charmbracelet/soft-serve/cmd/sprinkle-runner/internal/runner"
+	"ssws.dev/soft/cmd/sprinkle-runner/internal/runner"
 )
 
 func envOr(key, def string) string {

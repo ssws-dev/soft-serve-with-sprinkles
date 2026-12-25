@@ -12,16 +12,16 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/charmbracelet/soft-serve/git"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/db/models"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/ssrf"
-	"github.com/charmbracelet/soft-serve/pkg/store"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
-	"github.com/charmbracelet/soft-serve/pkg/version"
 	"github.com/google/go-querystring/query"
 	"github.com/google/uuid"
+	"ssws.dev/soft/git"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/db/models"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/ssrf"
+	"ssws.dev/soft/pkg/store"
+	"ssws.dev/soft/pkg/utils"
+	"ssws.dev/soft/pkg/version"
 )
 
 // Hook is a repository webhook.

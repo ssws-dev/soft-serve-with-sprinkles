@@ -4,9 +4,9 @@ import (
 	"context"
 
 	"charm.land/log/v2"
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/store"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/store"
 )
 
 type datastore struct {

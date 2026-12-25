@@ -1,11 +1,11 @@
 package cmd
 
 import (
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/backend"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"github.com/spf13/cobra"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/backend"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/utils"
 )
 
 func renameCommand() *cobra.Command {

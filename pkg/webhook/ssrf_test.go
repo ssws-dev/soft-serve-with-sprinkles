@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/charmbracelet/soft-serve/pkg/db/models"
-	"github.com/charmbracelet/soft-serve/pkg/ssrf"
+	"ssws.dev/soft/pkg/db/models"
+	"ssws.dev/soft/pkg/ssrf"
 )
 
 // TestSSRFProtection is an integration test verifying the webhook send path

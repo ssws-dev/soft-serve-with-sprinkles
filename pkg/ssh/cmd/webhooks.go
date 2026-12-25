@@ -6,13 +6,13 @@ import (
 	"strings"
 
 	"charm.land/lipgloss/v2/table"
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/backend"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
-	"github.com/charmbracelet/soft-serve/pkg/webhook"
 	"github.com/dustin/go-humanize"
 	"github.com/google/uuid"
 	"github.com/spf13/cobra"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/backend"
+	"ssws.dev/soft/pkg/utils"
+	"ssws.dev/soft/pkg/webhook"
 )
 
 func webhookCommand() *cobra.Command {

@@ -7,14 +7,14 @@ import (
 	"sort"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/db/migrate"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/store"
-	"github.com/charmbracelet/soft-serve/pkg/store/database"
 	"pgregory.net/rapid"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/db/migrate"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/store"
+	"ssws.dev/soft/pkg/store/database"
 )
 
 // The access matrix as a model. A random sequence of administrative actions

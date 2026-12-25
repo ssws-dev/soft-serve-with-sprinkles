@@ -3,7 +3,7 @@ package repo
 import (
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
+	"ssws.dev/soft/pkg/ui/common"
 )
 
 func TestFileFinder(t *testing.T) {

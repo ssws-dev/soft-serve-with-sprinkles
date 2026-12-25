@@ -10,8 +10,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/config"
 	"github.com/gorilla/mux"
+	"ssws.dev/soft/pkg/config"
 )
 
 // tenantTestConfig is an instance with its own skin plus two tenants, one of

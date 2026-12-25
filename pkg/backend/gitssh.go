@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/ssrf"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/ssrf"
 )
 
 // RemoteGitEnv returns the environment for a git subprocess that touches

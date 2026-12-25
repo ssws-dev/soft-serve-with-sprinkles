@@ -13,12 +13,12 @@ import (
 	"time"
 
 	"github.com/caarlos0/env/v11"
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/sshutils"
-	"github.com/charmbracelet/soft-serve/pkg/ssrf"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"golang.org/x/crypto/ssh"
 	"gopkg.in/yaml.v3"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/sshutils"
+	"ssws.dev/soft/pkg/ssrf"
+	"ssws.dev/soft/pkg/utils"
 )
 
 var binPath = "soft"

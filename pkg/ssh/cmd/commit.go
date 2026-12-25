@@ -6,12 +6,12 @@ import (
 	"time"
 
 	gansi "charm.land/glamour/v2/ansi"
-	"github.com/charmbracelet/soft-serve/git"
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
-	"github.com/charmbracelet/soft-serve/pkg/ui/styles"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
 	"github.com/spf13/cobra"
+	"ssws.dev/soft/git"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/ui/common"
+	"ssws.dev/soft/pkg/ui/styles"
+	"ssws.dev/soft/pkg/utils"
 )
 
 // commitCommand returns a command that prints the contents of a commit.

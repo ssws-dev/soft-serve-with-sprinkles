@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/ssrf"
+	"ssws.dev/soft/pkg/ssrf"
 )
 
 // TestValidateWebhookURL verifies the wrapper delegates correctly and

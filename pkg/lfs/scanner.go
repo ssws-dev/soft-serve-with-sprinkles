@@ -11,7 +11,7 @@ import (
 	"sync"
 
 	gitm "github.com/aymanbagabas/git-module"
-	"github.com/charmbracelet/soft-serve/git"
+	"ssws.dev/soft/git"
 )
 
 // SearchPointerBlobs scans the whole repository for LFS pointer files

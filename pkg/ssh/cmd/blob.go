@@ -4,11 +4,11 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/charmbracelet/soft-serve/git"
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/ui/common"
-	"github.com/charmbracelet/soft-serve/pkg/ui/styles"
 	"github.com/spf13/cobra"
+	"ssws.dev/soft/git"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/ui/common"
+	"ssws.dev/soft/pkg/ui/styles"
 )
 
 // blobCommand returns a command that prints the contents of a file.

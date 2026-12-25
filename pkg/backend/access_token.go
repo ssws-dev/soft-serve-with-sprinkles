@@ -5,9 +5,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/proto"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/proto"
+	"ssws.dev/soft/pkg/utils"
 )
 
 // CreateAccessToken creates an access token for user.

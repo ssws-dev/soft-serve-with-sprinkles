@@ -8,8 +8,8 @@ import (
 	"text/template"
 
 	"charm.land/log/v2"
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/utils"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/utils"
 )
 
 // The names of git server-side hooks.

@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/charmbracelet/soft-serve/pkg/db"
+	"ssws.dev/soft/pkg/db"
 )
 
 //go:embed *.sql

@@ -4,14 +4,14 @@ import (
 	"context"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/access"
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/db/migrate"
-	"github.com/charmbracelet/soft-serve/pkg/store"
-	"github.com/charmbracelet/soft-serve/pkg/store/database"
 	"github.com/matryer/is"
 	_ "modernc.org/sqlite"
+	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/db/migrate"
+	"ssws.dev/soft/pkg/store"
+	"ssws.dev/soft/pkg/store/database"
 )
 
 // newTestBackend returns a Backend backed by a real, freshly migrated SQLite

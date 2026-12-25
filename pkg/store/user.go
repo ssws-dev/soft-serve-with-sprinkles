@@ -3,9 +3,9 @@ package store
 import (
 	"context"
 
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/db/models"
 	"golang.org/x/crypto/ssh"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/db/models"
 )
 
 // UserStore is an interface for managing users.

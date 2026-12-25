@@ -3,9 +3,9 @@ package store
 import (
 	"context"
 
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/db/models"
 	"github.com/google/uuid"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/db/models"
 )
 
 // WebhookStore is an interface for managing webhooks.

@@ -24,7 +24,7 @@ maintained from here on: fixes, including security fixes, now originate in this 
 
 | Remote     | URL                                                               | Purpose                                   |
 | ---------- | ----------------------------------------------------------------- | ----------------------------------------- |
-| `origin`   | `https://code.middlefork.org/smithy/soft-serve-with-sprinkles.git` | The project's home, hosted on itself       |
+| `origin`   | `https://ssws.dev/ssws/soft.git`                                  | The project's home, hosted on itself       |
 | `github`   | `https://github.com/ssws-dev/soft-serve-with-sprinkles.git`       | Mirror, for discovery and the fork network |
 | `upstream` | `https://github.com/charmbracelet/soft-serve.git`                 | Frozen; kept for history and comparison    |
 
@@ -41,8 +41,10 @@ still keeps the original code easy to tell from the additions.
   `pkg/db/migrate`). `go build ./cmd/soft` must keep producing one self-contained executable.
 - **Additive, not invasive.** Prefer *new* packages/files over editing upstream ones. The only
   upstream touch-point we *need* is registering new routes/controllers in `pkg/web`'s `NewRouter`.
-- **Keep the module path.** Stay `github.com/charmbracelet/soft-serve` so internal imports and
-  upstream merges don't churn. New code lives under the same module (e.g. `.../pkg/webui`).
+- **Its own module path.** The module is `ssws.dev/soft`. It stayed
+  `github.com/charmbracelet/soft-serve` while upstream was alive, so merges did not churn; with
+  upstream archived there is nothing left to merge, and the old path made `go install` fetch
+  upstream instead of this fork.
 - **Reuse the backend.** The web API is *not* a new data layer — it's another front-end over the
   existing `pkg/backend` + `pkg/git`, the same code the TUI and Git-HTTP server already use.
 - **Respect existing auth.** Web access control reuses `pkg/access` and `pkg/web/auth.go`

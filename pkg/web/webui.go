@@ -4,9 +4,9 @@ import (
 	"context"
 	"net/http"
 
-	"github.com/charmbracelet/soft-serve/pkg/config"
-	"github.com/charmbracelet/soft-serve/pkg/webui"
 	"github.com/gorilla/mux"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/webui"
 )
 
 // WebUIController serves the embedded "sprinkles" web interface.

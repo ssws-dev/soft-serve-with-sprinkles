@@ -4,8 +4,8 @@ import (
 	"context"
 	"testing"
 
-	"github.com/charmbracelet/soft-serve/pkg/db"
-	"github.com/charmbracelet/soft-serve/pkg/db/internal/test"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/db/internal/test"
 )
 
 func TestBadFromContext(t *testing.T) {

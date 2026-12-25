@@ -8,8 +8,8 @@ was archived in October 2026 with the note that no further security updates
 would be applied. This fork carries everything up to its last release
 (v0.12.4), keeps fixing what turns up, and adds the sprinkles below.
 
-- **See it running:** <https://code.middlefork.org>, an instance that hosts
-  [its own source](https://code.middlefork.org/r/smithy/soft-serve-with-sprinkles).
+- **See it running:** <https://ssws.dev>, served by an instance that hosts
+  [its own source](https://ssws.dev/r/ssws/soft).
 - **Source of truth:** that instance. The [GitHub repository][github] is a
   mirror, there so the project can be found from upstream's fork network.
 
@@ -64,20 +64,25 @@ There are no packages or release binaries yet, so for now you build it. You
 need `git`, Go, and Node with `pnpm` for the web UI.
 
 ```bash
-git clone https://code.middlefork.org/smithy/soft-serve-with-sprinkles.git
-cd soft-serve-with-sprinkles
+git clone https://ssws.dev/ssws/soft.git
+cd soft
 make build        # builds the web UI, then one binary: ./soft
 ./soft --version
 ```
 
-Without Node, `go build -o soft ./cmd/soft` still works and gives you a server
-with a placeholder page where the web UI would be.
+Or let Go fetch and build it:
 
-Two things that do **not** install this fork: Charm's packages
-(`brew install charmbracelet/tap/soft-serve`, their apt and yum repos) and
-`go install github.com/charmbracelet/soft-serve/...`. Both give you upstream.
-The Go module path here is still upstream's, which is why `go install` cannot
-target this repository yet.
+```bash
+go install ssws.dev/soft/cmd/soft@latest
+```
+
+That gives you the full server and TUI, but a placeholder page where the web
+UI would be: the UI is built with Node and is not checked in. The same goes
+for `go build -o soft ./cmd/soft` in a clone without running `make web`.
+
+Charm's packages (`brew install charmbracelet/tap/soft-serve`, their apt and
+yum repos) and `go install github.com/charmbracelet/soft-serve/...` install
+upstream, not this project.
 
 To run it in a container, see [docker.md](docker.md). To run it as a service,
 see [systemd.md](systemd.md).
@@ -881,8 +886,8 @@ If you’re curious about the inner workings of this problem have a look at:
 
 ## Contributing
 
-Bug reports and patches are welcome. Work happens on the instance at
-<https://code.middlefork.org>; issues and pull requests opened on the
+Bug reports and patches are welcome. Work happens on the instance behind
+<https://ssws.dev>; issues and pull requests opened on the
 [GitHub mirror][github] are read too, and patches from there are applied by
 hand.
 
