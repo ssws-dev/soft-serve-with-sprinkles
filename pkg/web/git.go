@@ -502,7 +502,12 @@ func serviceRpc(w http.ResponseWriter, r *http.Request) {
 	cmd.Stdout = w
 
 	if err := service.Handler(ctx, cmd); err != nil {
-		logger.Errorf("failed to handle service: %v", err)
+		// A client that hangs up mid-transfer is not a server error.
+		if git.ClientGone(ctx) {
+			logger.Debugf("client went away during %s: %v", service, err)
+		} else {
+			logger.Errorf("failed to handle service: %v", err)
+		}
 		return
 	}
 

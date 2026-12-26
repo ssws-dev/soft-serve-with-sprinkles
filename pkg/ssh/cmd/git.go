@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -236,7 +237,7 @@ func gitRunE(cmd *cobra.Command, args []string) error {
 	service := git.Service(cmd.Name())
 	stdin := cmd.InOrStdin()
 	stdout := cmd.OutOrStdout()
-	stderr := cmd.ErrOrStderr()
+	stderr := &git.HangupWatcher{W: cmd.ErrOrStderr()}
 	scmd := git.ServiceCommand{
 		Stdin:  stdin,
 		Stdout: stdout,
@@ -265,7 +266,7 @@ func gitRunE(cmd *cobra.Command, args []string) error {
 		}
 
 		if err := service.Handler(ctx, scmd); err != nil {
-			logger.Error("failed to handle git service", "service", service, "err", err, "repo", name)
+			logServiceFailure(ctx, logger, service, name, err, stderr.HungUp())
 			if created {
 				// If the repo was created, but the request failed, delete it.
 				be.DeleteRepository(ctx, name) //nolint: errcheck
@@ -301,7 +302,7 @@ func gitRunE(cmd *cobra.Command, args []string) error {
 		}
 
 		if err := service.Handler(ctx, scmd); err != nil {
-			logger.Error("failed to handle git service", "service", service, "err", err, "repo", name)
+			logServiceFailure(ctx, logger, service, name, err, stderr.HungUp())
 			return git.ErrSystemMalfunction
 		}
 
@@ -349,4 +350,15 @@ func gitRunE(cmd *cobra.Command, args []string) error {
 	}
 
 	return errors.New("unsupported git service")
+}
+
+// logServiceFailure records a git service that ended in an error: at error
+// level when the server is at fault, at debug level when the client simply
+// hung up, which kills the git process and is nothing to act on.
+func logServiceFailure(ctx context.Context, logger *log.Logger, service git.Service, repo string, err error, hungUp bool) {
+	if hungUp || git.ClientGone(ctx) {
+		logger.Debug("client went away during git service", "service", service, "err", err, "repo", repo)
+		return
+	}
+	logger.Error("failed to handle git service", "service", service, "err", err, "repo", repo)
 }

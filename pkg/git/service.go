@@ -1,6 +1,7 @@
 package git
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -9,6 +10,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"time"
 
 	"charm.land/log/v2"
 )
@@ -67,6 +69,63 @@ type ServiceHandler func(ctx context.Context, cmd ServiceCommand) error
 //
 // They go before the git subcommand.
 var NoDetachArgs = []string{"-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"}
+
+// clientGoneGrace is how long ClientGone waits for the connection's context
+// to end. A client that stops reading makes git fail first; the news that
+// the connection closed arrives a moment later.
+const clientGoneGrace = 250 * time.Millisecond
+
+// ClientGone reports whether a git service failed because the client went
+// away rather than because something is wrong on the server: the connection's
+// context has ended, or ends within a moment. A client that reads the ref
+// advertisement and hangs up (deployment tools polling for changes do this
+// every minute) is ordinary, and not worth an error in the log.
+//
+// Call it only after a service handler returned an error.
+func ClientGone(ctx context.Context) bool {
+	if ctx.Err() != nil {
+		return true
+	}
+	t := time.NewTimer(clientGoneGrace)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return true
+	case <-t.C:
+		return false
+	}
+}
+
+// HangupWatcher passes a git service's stderr through and notes whether git
+// itself said the other side went away. A client that closes its sending
+// side without ending the conversation makes git exit with an error while
+// the connection is still open, so ClientGone alone does not see it.
+type HangupWatcher struct {
+	W io.Writer
+
+	mu   sync.Mutex
+	tail []byte
+}
+
+const hangupText = "the remote end hung up unexpectedly"
+
+// Write implements io.Writer.
+func (h *HangupWatcher) Write(p []byte) (int, error) {
+	h.mu.Lock()
+	h.tail = append(h.tail, p...)
+	if extra := len(h.tail) - 4096; extra > 0 {
+		h.tail = h.tail[extra:]
+	}
+	h.mu.Unlock()
+	return h.W.Write(p)
+}
+
+// HungUp reports whether git said the remote end hung up.
+func (h *HangupWatcher) HungUp() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return bytes.Contains(h.tail, []byte(hangupText))
+}
 
 // gitServiceHandler is the default service handler using the git binary.
 func gitServiceHandler(ctx context.Context, svc Service, scmd ServiceCommand) error {
