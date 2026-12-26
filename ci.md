@@ -542,6 +542,10 @@ curl -H "Authorization: token $TOKEN" \
   "https://git.example.com/api/v1/repos/myrepo/statuses/$SHA/log"
 ```
 
+- **`--follow` on a push that is still queued** waits for the run to start
+  (a commit has no status until its run does), for up to 20 minutes, then
+  follows it. Without `--follow` such a commit has no log yet and the command
+  says so.
 - **In the web UI**, the "Checks" box on a commit's page has a "show log"
   toggle for every status whose log the forge can fetch. The log opens in
   place, grouped into jobs and steps, and follows a run that is still going.

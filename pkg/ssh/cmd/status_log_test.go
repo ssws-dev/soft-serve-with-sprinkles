@@ -254,3 +254,42 @@ func TestStatusLogNeedsReadAccess(t *testing.T) {
 		t.Fatalf("the runner was asked on behalf of callers without access: %v", runner.hits)
 	}
 }
+
+func TestStatusLogFollowWaitsForAQueuedRun(t *testing.T) {
+	ctx, owner, shas, runner := logFixture(t)
+	oldEvery, oldStart := followEvery, followStartFor
+	followEvery = time.Millisecond
+	t.Cleanup(func() { followEvery, followStartFor = oldEvery, oldStart })
+
+	rr, err := backend.FromContext(ctx).Repository(ctx, "open")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A commit nobody has reported on: without --follow that is an error
+	// at once, and with it the command gives up after the start window.
+	sha := commitInto(t, ctx, "open", "queued", "second")
+	_ = shas
+	if _, _, err := runRepoOutput(t, owner, "status", "open", sha, "--log"); err == nil {
+		t.Fatal("--log on a commit with no statuses succeeded")
+	}
+	followStartFor = 20 * time.Millisecond
+	_, _, err = runRepoOutput(t, owner, "status", "open", sha, "--follow")
+	if err == nil || !strings.Contains(err.Error(), "no run was reported") {
+		t.Fatalf("follow with no run ever reported: %v", err)
+	}
+
+	// The run is reported a little later: follow picks it up and prints it.
+	followStartFor = 10 * time.Second
+	runner.set("open/9", "queued, then ran\n")
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		if err := store.FromContext(ctx).SetCommitStatus(ctx, db.FromContext(ctx), rr.ID(), sha,
+			"sprinkle-runner", "success", "", testRunner+"/runs/open/9", proto.UserFromContext(owner).ID()); err != nil {
+			t.Error(err)
+		}
+	}()
+	out, _, err := runRepoOutput(t, owner, "status", "open", sha, "--follow")
+	if err != nil || out != "queued, then ran\n" {
+		t.Fatalf("followed queued run = %q, %v", out, err)
+	}
+}

@@ -38,7 +38,7 @@ are signed for you and stop working after an hour; run the command again
 for a fresh one.
 
 With --log the command prints the CI run's log instead, which this server
-fetches from the runner for you. --follow keeps printing while the run is
+fetches from the runner for you. --follow waits for a queued run to start, then keeps printing while the run is
 in flight and stops when it finishes. --context picks the status when more
 than one has a log.`,
 		Args:              cobra.RangeArgs(1, 2),
@@ -99,6 +99,10 @@ than one has a log.`,
 var (
 	followEvery = 2 * time.Second
 	followFor   = 2 * time.Hour
+	// followStartFor is how long --follow waits for a run to be reported
+	// at all: a push queued behind another run has no status until it
+	// starts.
+	followStartFor = 20 * time.Minute
 )
 
 // printRunLog prints the log of the run behind one of a commit's statuses,
@@ -109,10 +113,28 @@ func printRunLog(cmd *cobra.Command, rr proto.Repository, sha, statusContext str
 	out := &termSafe{w: cmd.OutOrStdout()}
 	deadline := time.Now().Add(followFor)
 	var offset int64
+	var waitUntil time.Time
 	for {
 		// State first, log second: a run that finishes in between still
 		// has its last lines printed by this pass.
 		st, err := be.RunStatus(ctx, rr.ID(), sha, statusContext)
+		if follow && offset == 0 && errors.Is(err, backend.ErrNoRunLog) {
+			// Nothing reported yet. The run may be queued behind another,
+			// so wait for it instead of giving up at once.
+			if waitUntil.IsZero() {
+				waitUntil = time.Now().Add(followStartFor)
+				cmd.PrintErrln("no run reported for this commit yet; waiting for one to start")
+			}
+			if time.Now().After(waitUntil) {
+				return fmt.Errorf("no run was reported for this commit within %s", followStartFor)
+			}
+			select {
+			case <-ctx.Done():
+				return ctx.Err()
+			case <-time.After(followEvery):
+			}
+			continue
+		}
 		if err != nil {
 			return err
 		}
