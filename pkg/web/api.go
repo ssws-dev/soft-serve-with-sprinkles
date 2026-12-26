@@ -20,6 +20,7 @@ import (
 	"github.com/gorilla/mux"
 	gitb "ssws.dev/soft/git"
 	"ssws.dev/soft/pkg/access"
+	"ssws.dev/soft/pkg/actlog"
 	"ssws.dev/soft/pkg/backend"
 	"ssws.dev/soft/pkg/config"
 	"ssws.dev/soft/pkg/db"
@@ -836,12 +837,15 @@ var validStatusStates = map[string]bool{
 }
 
 type commitStatusMeta struct {
-	Context     string    `json:"context"`
-	State       string    `json:"state"`
-	Description string    `json:"description"`
-	TargetURL   string    `json:"targetUrl"`
-	CreatedAt   time.Time `json:"createdAt"`
-	UpdatedAt   time.Time `json:"updatedAt"`
+	Context     string `json:"context"`
+	State       string `json:"state"`
+	Description string `json:"description"`
+	TargetURL   string `json:"targetUrl"`
+	// HasLog says this server can fetch the status's run log: see
+	// apiGetStatusLog.
+	HasLog    bool      `json:"hasLog"`
+	CreatedAt time.Time `json:"createdAt"`
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // runLinker returns the function that turns a stored status link into the
@@ -875,6 +879,7 @@ func apiGetStatuses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	link := runLinker(r, rp.Name())
+	be := backend.FromContext(ctx)
 	out := make([]commitStatusMeta, 0, len(statuses))
 	for _, s := range statuses {
 		out = append(out, commitStatusMeta{
@@ -882,6 +887,7 @@ func apiGetStatuses(w http.ResponseWriter, r *http.Request) {
 			State:       s.State,
 			Description: s.Description,
 			TargetURL:   link(s.TargetURL),
+			HasLog:      be.HasRunLog(ctx, s.TargetURL),
 			CreatedAt:   s.CreatedAt,
 			UpdatedAt:   s.UpdatedAt,
 		})
@@ -897,10 +903,17 @@ func apiGetStatuses(w http.ResponseWriter, r *http.Request) {
 // statuses, as plain text. The server fetches it from the runner, so the
 // caller needs nothing but read access here and never talks to the runner.
 //
+// ?format=steps returns the log as JSON instead, grouped into jobs and
+// steps with colours as data, which is what the web UI's viewer reads.
+//
 // ?context= names the status when several have a log. ?offset= skips that
 // many bytes, for polling a run in flight: X-Status-State is the status's
 // state as of this response, and a client keeps asking, from the number of
 // bytes it has, until that is no longer "pending".
+// maxStepsLogBytes bounds the log read for the grouped view; a longer log
+// is cut there and marked truncated. The plain view has no such cut.
+const maxStepsLogBytes = 8 << 20
+
 func apiGetStatusLog(w http.ResponseWriter, r *http.Request) {
 	rp, ok := repoFromRequest(w, r)
 	if !ok {
@@ -941,10 +954,26 @@ func apiGetStatusLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer body.Close() //nolint:errcheck
+	w.Header().Set("Cache-Control", "no-store")
+	if q.Get("format") == "steps" {
+		// The log grouped into jobs and steps, for the web UI's viewer.
+		// It is always the whole log: the grouping needs every line.
+		limited := &io.LimitedReader{R: body, N: maxStepsLogBytes + 1}
+		run := actlog.Parse(limited)
+		for _, j := range run.Jobs {
+			j.Status = j.DisplayStatus()
+		}
+		apiJSON(w, http.StatusOK, map[string]any{
+			"context":   st.Context,
+			"state":     st.State,
+			"truncated": limited.N <= 0,
+			"log":       run,
+		})
+		return
+	}
 	// A log is whatever a workflow printed: plain text, never sniffed.
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("X-Status-State", st.State)
 	w.Header().Set("X-Status-Context", st.Context)
 	w.WriteHeader(http.StatusOK)

@@ -76,6 +76,17 @@ func runLogURL(runners []config.RunnerEndpoint, target string) (*url.URL, bool) 
 	return nil, false
 }
 
+// HasRunLog reports whether this server can fetch the run log a status
+// links to: grants are configured and the link is under a runner.
+func (b *Backend) HasRunLog(ctx context.Context, target string) bool {
+	cfg := config.FromContext(ctx).Statuses
+	if cfg.GrantSecret == "" {
+		return false
+	}
+	_, ok := runLogURL(cfg.Runners(), target)
+	return ok
+}
+
 // RunStatus picks the status of a commit whose run log this server can
 // read. With a context it is that status; without one it is the only
 // status that links to a configured runner.

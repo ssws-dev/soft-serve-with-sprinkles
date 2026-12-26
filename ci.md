@@ -522,6 +522,10 @@ curl -H "Authorization: token $TOKEN" \
   "https://git.example.com/api/v1/repos/myrepo/statuses/$SHA/log"
 ```
 
+- **In the web UI**, the "Checks" box on a commit's page has a "show log"
+  toggle for every status whose log the forge can fetch. The log opens in
+  place, grouped into jobs and steps, and follows a run that is still going.
+  The same grouping is available as JSON with `?format=steps`.
 - `--context NAME` (`?context=NAME`) picks the status when more than one of a
   commit's statuses has a log.
 - `?offset=N` skips the first N bytes, and the `X-Status-State` header carries

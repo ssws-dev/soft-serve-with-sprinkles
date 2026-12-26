@@ -19,6 +19,7 @@ import {
   epicsSchema,
   epicTimelineSchema,
   repoMetaSchema,
+  runLogSchema,
   reposSchema,
   treeSchema,
 } from './schemas'
@@ -122,6 +123,23 @@ export function useCommitStatuses(repo: string, sha: string) {
     queryKey: ['statuses', repo, sha],
     queryFn: () => apiGet(repoUrl(repo, '/statuses', { sha }), commitStatusesSchema),
     enabled: repo.length > 0 && sha.length > 0,
+    // A commit whose checks are still running is asked about again, so the
+    // glyph turns without a reload.
+    refetchInterval: (query) => (query.state.data?.overall === 'pending' ? 5000 : false),
+  })
+}
+
+// useRunLog reads a status's CI run log, grouped into steps. While the run
+// is in flight it asks again every few seconds; the answer carries the
+// status's state, so it stops by itself when the run finishes.
+export function useRunLog(repo: string, sha: string, context: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['run-log', repo, sha, context],
+    queryFn: () =>
+      apiGet(repoUrl(repo, `/statuses/${sha}/log`, { format: 'steps', context }), runLogSchema),
+    enabled: enabled && repo.length > 0 && sha.length > 0,
+    retry: false,
+    refetchInterval: (query) => (query.state.data?.state === 'pending' ? 3000 : false),
   })
 }
 

@@ -16,6 +16,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"ssws.dev/soft/pkg/actlog"
 )
 
 // TriggerSecretHeader carries the shared secret on POST /trigger.
@@ -215,7 +217,7 @@ func (s *Server) handleRunLog(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "read log", http.StatusInternalServerError)
 		return
 	}
-	rl := parseActLog(bytes.NewReader(data))
+	rl := actlog.Parse(bytes.NewReader(data))
 	res, done := s.Runner.RunResult(runID)
 	pd := buildPageData(runID, res, done)
 	pd.Artifacts = s.Runner.ListArtifacts(runID)

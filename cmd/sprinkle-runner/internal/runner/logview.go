@@ -6,330 +6,15 @@ package runner
 // The raw text stays available via ?raw=1 (handled in server.go).
 
 import (
-	"bufio"
 	"fmt"
 	"html"
-	"html/template"
 	"io"
 	"net/url"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
+
+	"ssws.dev/soft/pkg/actlog"
 )
-
-// ── ANSI → HTML ────────────────────────────────────────────────────────────
-
-// ansiStyle is the SGR state carried while scanning a line. fg/bg are palette
-// indices 0..15, or -1 for the terminal default.
-type ansiStyle struct {
-	fg, bg int
-	bold   bool
-}
-
-func defaultStyle() ansiStyle { return ansiStyle{fg: -1, bg: -1} }
-
-func (a ansiStyle) isDefault() bool { return a.fg < 0 && a.bg < 0 && !a.bold }
-
-func (a *ansiStyle) reset() { a.fg, a.bg, a.bold = -1, -1, false }
-
-func (a ansiStyle) classes() string {
-	var cs []string
-	if a.bold {
-		cs = append(cs, "ab")
-	}
-	if a.fg >= 0 {
-		cs = append(cs, "af"+strconv.Itoa(a.fg))
-	}
-	if a.bg >= 0 {
-		cs = append(cs, "ag"+strconv.Itoa(a.bg))
-	}
-	return strings.Join(cs, " ")
-}
-
-// applySGR folds one ESC[...m parameter list into the style.
-func (a *ansiStyle) applySGR(params string) {
-	if params == "" { // ESC[m is a bare reset
-		a.reset()
-		return
-	}
-	parts := strings.Split(params, ";")
-	for i := 0; i < len(parts); i++ {
-		n, err := strconv.Atoi(parts[i])
-		if err != nil {
-			continue
-		}
-		switch {
-		case n == 0:
-			a.reset()
-		case n == 1:
-			a.bold = true
-		case n == 22:
-			a.bold = false
-		case n == 39:
-			a.fg = -1
-		case n == 49:
-			a.bg = -1
-		case n >= 30 && n <= 37:
-			a.fg = n - 30
-		case n >= 90 && n <= 97:
-			a.fg = n - 90 + 8
-		case n >= 40 && n <= 47:
-			a.bg = n - 40
-		case n >= 100 && n <= 107:
-			a.bg = n - 100 + 8
-		case n == 38 || n == 48:
-			// Extended color: 5;<n> (256) or 2;<r>;<g>;<b> (truecolor).
-			// We don't map these; consume their params so the trailing
-			// numbers aren't misread as separate SGR codes.
-			if i+1 < len(parts) {
-				switch parts[i+1] {
-				case "5":
-					i += 2
-				case "2":
-					i += 4
-				default:
-					i++
-				}
-			}
-		}
-	}
-}
-
-// ansiToHTML converts one log line's ANSI SGR codes into styled spans and
-// HTML-escapes everything else. Non-SGR escapes (cursor moves, OSC) are
-// dropped, and a carriage return collapses to the text after it (so
-// docker-pull progress bars don't spam). The result is injection-safe.
-func ansiToHTML(s string) template.HTML {
-	if i := strings.LastIndexByte(s, '\r'); i >= 0 {
-		s = s[i+1:]
-	}
-
-	var b strings.Builder
-	cur := defaultStyle()
-	spanOpen := false
-	closeSpan := func() {
-		if spanOpen {
-			b.WriteString("</span>")
-			spanOpen = false
-		}
-	}
-	writeText := func(t string) {
-		if t == "" {
-			return
-		}
-		if cur.isDefault() {
-			closeSpan()
-		} else if !spanOpen {
-			b.WriteString(`<span class="` + cur.classes() + `">`)
-			spanOpen = true
-		}
-		b.WriteString(html.EscapeString(t))
-	}
-
-	for i := 0; i < len(s); {
-		if s[i] != 0x1b {
-			j := i
-			for j < len(s) && s[j] != 0x1b {
-				j++
-			}
-			writeText(s[i:j])
-			i = j
-			continue
-		}
-		// ESC sequence.
-		if i+1 >= len(s) {
-			break
-		}
-		switch s[i+1] {
-		case '[': // CSI
-			j := i + 2
-			for j < len(s) && s[j] >= 0x30 && s[j] <= 0x3f {
-				j++ // parameter bytes
-			}
-			for j < len(s) && s[j] >= 0x20 && s[j] <= 0x2f {
-				j++ // intermediate bytes
-			}
-			if j >= len(s) {
-				i = len(s) // unterminated; drop the rest
-				break
-			}
-			if s[j] == 'm' {
-				cur.applySGR(s[i+2 : j])
-				closeSpan() // reopened lazily by the next writeText
-			}
-			i = j + 1
-		case ']': // OSC — skip to BEL or ST (ESC \)
-			j := i + 2
-			for j < len(s) && s[j] != 0x07 {
-				if s[j] == 0x1b && j+1 < len(s) && s[j+1] == '\\' {
-					j++
-					break
-				}
-				j++
-			}
-			if j < len(s) {
-				j++ // consume the terminator
-			}
-			i = j
-		default: // two-byte escape
-			i += 2
-		}
-	}
-	closeSpan()
-	return template.HTML(b.String())
-}
-
-var ansiStripRe = regexp.MustCompile("\x1b\\[[0-9;?]*[ -/]*[@-~]|\x1b\\][^\x07]*\x07|\x1b.")
-
-// stripANSI removes escape sequences so line structure can be matched on the
-// plain text.
-func stripANSI(s string) string { return ansiStripRe.ReplaceAllString(s, "") }
-
-// ── act log parsing ────────────────────────────────────────────────────────
-
-type stepLog struct {
-	Name     string
-	Status   string // "success" | "failure" | "" (still open / unknown)
-	Duration string
-	Body     []template.HTML
-}
-
-type jobLog struct {
-	Workflow string
-	ID       string
-	Status   string // "success" | "failure" | ""
-	Info     []template.HTML
-	Steps    []*stepLog
-	cur      *stepLog // step currently receiving output
-}
-
-type runLog struct {
-	Preamble []template.HTML // pre-act lines (git fetch, runner notices)
-	Jobs     []*jobLog
-	Epilogue []template.HTML // post-job lines with no prefix (e.g. "Error: …")
-}
-
-var (
-	// First bracket only ([^\]] so a later "[6.2s]" can't be mistaken for the
-	// prefix), then remainder. Workflow/job is split off the label afterward.
-	prefixRe  = regexp.MustCompile(`^\[([^\]]+)\]\s?(.*)$`)
-	actPrefix = regexp.MustCompile(`^(?:\x1b\[[0-9;?]*m)*\[[^\]]*\](?:\x1b\[[0-9;?]*m)*[ ]?`)
-	pipeRe    = regexp.MustCompile(`^\s*\|\s?`)
-	bracketRe = regexp.MustCompile(`\[([^\]]+)\]\s*$`)
-)
-
-// parseActLog groups a run's log into jobs and steps. It never drops a line:
-// anything it can't classify lands verbatim in the nearest section's body.
-func parseActLog(r io.Reader) *runLog {
-	rl := &runLog{}
-	jobs := map[string]*jobLog{}
-	br := bufio.NewReader(r)
-	for {
-		line, err := br.ReadString('\n')
-		if len(line) > 0 {
-			processLine(rl, jobs, strings.TrimRight(line, "\n"))
-		}
-		if err != nil {
-			break
-		}
-	}
-	return rl
-}
-
-func processLine(rl *runLog, jobs map[string]*jobLog, raw string) {
-	plain := strings.TrimRight(stripANSI(raw), "\r")
-	m := prefixRe.FindStringSubmatch(plain)
-	if m == nil {
-		htmlLine := ansiToHTML(strings.TrimRight(raw, "\r"))
-		if len(rl.Jobs) == 0 {
-			rl.Preamble = append(rl.Preamble, htmlLine)
-		} else {
-			rl.Epilogue = append(rl.Epilogue, htmlLine)
-		}
-		return
-	}
-
-	label, remPlain := m[1], m[2]
-	wf, id := "", label
-	if idx := strings.LastIndex(label, "/"); idx >= 0 {
-		wf, id = label[:idx], label[idx+1:]
-	}
-	key := wf + "\x00" + id
-	j := jobs[key]
-	if j == nil {
-		j = &jobLog{Workflow: wf, ID: id}
-		jobs[key] = j
-		rl.Jobs = append(rl.Jobs, j)
-	}
-
-	t := strings.TrimSpace(remPlain)
-	switch {
-	case strings.HasPrefix(t, "⭐"):
-		name := strings.TrimSpace(strings.TrimPrefix(t, "⭐"))
-		name = strings.TrimSpace(strings.TrimPrefix(name, "Run "))
-		st := &stepLog{Name: name}
-		j.Steps = append(j.Steps, st)
-		j.cur = st
-	case strings.HasPrefix(t, "✅") || strings.Contains(t, "Success -"):
-		if j.cur != nil {
-			j.cur.Status = "success"
-			j.cur.Duration = trailingBracket(t)
-		}
-		j.cur = nil
-	case strings.HasPrefix(t, "❌") || strings.Contains(t, "Failure -"):
-		if j.cur != nil {
-			j.cur.Status = "failure"
-			j.cur.Duration = trailingBracket(t)
-		}
-		j.cur = nil
-	case strings.HasPrefix(t, "🏁"):
-		if strings.Contains(t, "succeeded") {
-			j.Status = "success"
-		} else if strings.Contains(t, "failed") {
-			j.Status = "failure"
-		}
-	default:
-		disp := actPrefix.ReplaceAllString(raw, "")
-		if strings.HasPrefix(t, "|") {
-			disp = pipeRe.ReplaceAllString(disp, "")
-		}
-		htmlLine := ansiToHTML(disp)
-		if j.cur != nil {
-			j.cur.Body = append(j.cur.Body, htmlLine)
-		} else {
-			j.Info = append(j.Info, htmlLine)
-		}
-	}
-}
-
-func trailingBracket(t string) string {
-	if m := bracketRe.FindStringSubmatch(t); m != nil {
-		return m[1]
-	}
-	return ""
-}
-
-// jobStatus resolves a display status for a job whose 🏁 line was absent by
-// inferring from its steps.
-func jobStatus(j *jobLog) string {
-	if j.Status != "" {
-		return j.Status
-	}
-	allSuccess := len(j.Steps) > 0
-	for _, s := range j.Steps {
-		if s.Status == "failure" {
-			return "failure"
-		}
-		if s.Status != "success" {
-			allSuccess = false
-		}
-	}
-	if allSuccess {
-		return "success"
-	}
-	return ""
-}
 
 // ── page data ──────────────────────────────────────────────────────────────
 
@@ -413,7 +98,7 @@ func chip(status string) string {
 
 // renderRunPage writes the full themed page. The log itself lives inside
 // #log so the poll script can swap it while the run is in flight.
-func renderRunPage(w io.Writer, pd pageData, rl *runLog) {
+func renderRunPage(w io.Writer, pd pageData, rl *actlog.Run) {
 	fmt.Fprintf(w, `<!doctype html><html lang="en"><head><meta charset="utf-8">`+
 		`<meta name="viewport" content="width=device-width,initial-scale=1">`+
 		`<title>%s @ %s · sprinkle-runner</title><style>%s</style></head><body>`,
@@ -456,7 +141,7 @@ func renderHeader(w io.Writer, pd pageData) {
 // renderLogBody writes just the #log contents: an error banner (if any), the
 // setup preamble, the job/step tree, and any epilogue. Used both inline and
 // for ?partial=1 poll responses.
-func renderLogBody(w io.Writer, pd pageData, rl *runLog) {
+func renderLogBody(w io.Writer, pd pageData, rl *actlog.Run) {
 	if pd.Error != "" {
 		fmt.Fprintf(w, `<div class="err">%s</div>`, html.EscapeString(pd.Error))
 	}
@@ -467,11 +152,11 @@ func renderLogBody(w io.Writer, pd pageData, rl *runLog) {
 	}
 	for _, j := range rl.Jobs {
 		open := ""
-		if jobStatus(j) == "failure" {
+		if j.DisplayStatus() == "failure" {
 			open = " open"
 		}
 		fmt.Fprintf(w, `<details class="job"%s><summary>%s<span class="name">%s</span></summary>`,
-			open, chip(jobStatus(j)), html.EscapeString(j.Workflow+" / "+j.ID))
+			open, chip(j.DisplayStatus()), html.EscapeString(j.Workflow+" / "+j.ID))
 		if len(j.Info) > 0 {
 			writePre(w, "body", j.Info)
 		}
@@ -533,13 +218,13 @@ func humanSize(n int64) string {
 	return fmt.Sprintf("%.1f %ciB", float64(n)/float64(div), "KMGT"[exp])
 }
 
-func writePre(w io.Writer, class string, lines []template.HTML) {
+func writePre(w io.Writer, class string, lines []actlog.Line) {
 	fmt.Fprintf(w, `<pre class="%s">`, class)
 	for i, l := range lines {
 		if i > 0 {
 			io.WriteString(w, "\n")
 		}
-		io.WriteString(w, string(l))
+		io.WriteString(w, string(l.HTML()))
 	}
 	io.WriteString(w, `</pre>`)
 }

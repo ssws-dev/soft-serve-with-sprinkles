@@ -248,10 +248,67 @@ export const commitStatusSchema = z.object({
   state: commitStatusStateSchema,
   description: z.string(),
   targetUrl: z.string(),
+  // The server can fetch this status's CI run log (see runLogSchema).
+  hasLog: z.boolean().optional().default(false),
   createdAt: z.string(),
   updatedAt: z.string(),
 })
 export type CommitStatus = z.infer<typeof commitStatusSchema>
+
+// A CI run's log, grouped into jobs and steps by the server. A line is a
+// list of styled spans; fg/bg are indices into the 16-colour ANSI palette.
+const logSpanSchema = z.object({
+  t: z.string(),
+  fg: z.number().int().min(0).max(15).optional(),
+  bg: z.number().int().min(0).max(15).optional(),
+  b: z.boolean().optional(),
+})
+// An empty line arrives as null (no spans), and so does an empty list.
+const logLineSchema = z
+  .array(logSpanSchema)
+  .nullable()
+  .transform((v) => v ?? [])
+const logLinesSchema = z
+  .array(logLineSchema)
+  .nullable()
+  .transform((v) => v ?? [])
+export type LogLine = z.infer<typeof logLineSchema>
+
+const logStepStatusSchema = z.enum(['success', 'failure', ''])
+const logStepSchema = z.object({
+  name: z.string(),
+  status: logStepStatusSchema,
+  duration: z.string().optional(),
+  lines: logLinesSchema,
+})
+export type LogStep = z.infer<typeof logStepSchema>
+
+const logJobSchema = z.object({
+  workflow: z.string(),
+  id: z.string(),
+  status: logStepStatusSchema,
+  info: logLinesSchema,
+  steps: z
+    .array(logStepSchema)
+    .nullable()
+    .transform((v) => v ?? []),
+})
+export type LogJob = z.infer<typeof logJobSchema>
+
+export const runLogSchema = z.object({
+  context: z.string(),
+  state: commitStatusStateSchema,
+  truncated: z.boolean(),
+  log: z.object({
+    preamble: logLinesSchema,
+    jobs: z
+      .array(logJobSchema)
+      .nullable()
+      .transform((v) => v ?? []),
+    epilogue: logLinesSchema,
+  }),
+})
+export type RunLog = z.infer<typeof runLogSchema>
 
 export const commitStatusesSchema = z.object({
   sha: z.string(),

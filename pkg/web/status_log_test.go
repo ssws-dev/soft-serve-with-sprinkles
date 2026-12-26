@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -102,6 +103,49 @@ func TestStatusLogEndpoint(t *testing.T) {
 	for _, bad := range []string{"?offset=-1", "?offset=x"} {
 		if w := f.statusLog(t, "owner-token", hiddenName, bad); w.Code != http.StatusBadRequest {
 			t.Fatalf("%s: %d", bad, w.Code)
+		}
+	}
+
+	// The grouped view: the same log as JSON, text kept as text, and the
+	// statuses list saying which status has a log to ask for.
+	w = f.statusLog(t, "owner-token", hiddenName, "?format=steps")
+	var steps struct {
+		Context   string `json:"context"`
+		State     string `json:"state"`
+		Truncated bool   `json:"truncated"`
+		Log       struct {
+			Preamble [][]struct {
+				T string `json:"t"`
+			} `json:"preamble"`
+		} `json:"log"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &steps); err != nil || w.Code != http.StatusOK {
+		t.Fatalf("steps view: %d %v %s", w.Code, err, w.Body.String())
+	}
+	if steps.Context != "ci" || steps.State != "success" || steps.Truncated ||
+		len(steps.Log.Preamble) != 3 || steps.Log.Preamble[2][0].T != "<script>alert(1)</script>" {
+		t.Fatalf("steps view = %+v", steps)
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "application/json") {
+		t.Fatalf("steps view served as %q", ct)
+	}
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
+		"/api/v1/repos/"+hiddenName+"/statuses?sha="+grantSHA, nil)
+	req.Header.Set("Authorization", f.callers["owner-token"](hiddenName))
+	lw := httptest.NewRecorder()
+	f.handler.ServeHTTP(lw, req)
+	var list struct {
+		Statuses []struct {
+			Context string `json:"context"`
+			HasLog  bool   `json:"hasLog"`
+		} `json:"statuses"`
+	}
+	if err := json.Unmarshal(lw.Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range list.Statuses {
+		if s.HasLog != (s.Context == "ci") {
+			t.Fatalf("status %q: hasLog = %v", s.Context, s.HasLog)
 		}
 	}
 

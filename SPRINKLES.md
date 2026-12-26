@@ -139,7 +139,8 @@ WebUIController(ctx, router)    // NEW: static assets + SPA index fallback (repl
 > `/releases/{tag}/assets/{name}` (`GET` streamed download; `PUT` upload with **write** token,
 > capped by `releases.max_asset_size`, stored under `$DATA_PATH/releases/`), `/archive?ref=&format=`,
 > `/raw?ref=&path=`. Statuses: `/statuses?sha=` (read), `POST /statuses/{sha}` (write token),
-> `/statuses/{sha}/log` (the CI run's log, fetched from the runner).
+> `/statuses/{sha}/log` (the CI run's log, fetched from the runner; `?format=steps` for jobs and
+> steps as JSON).
 > Compare: `/compare?from=&to=` (commits between + three-dot diff, `/commit`-shaped).
 > Forge pipeline provenance — via `pkg/pipeline` reading `refs/notes/pipeline/*` and
 > `refs/pipeline/*`: `/commit?sha=` gains `gate` (verdict note on an epic tip) and `provenance`
