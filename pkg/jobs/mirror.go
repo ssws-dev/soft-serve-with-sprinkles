@@ -2,9 +2,11 @@ package jobs
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"runtime"
 	"strings"
+	stdsync "sync"
 
 	"charm.land/log/v2"
 	"ssws.dev/soft/git"
@@ -57,6 +59,39 @@ func validateMirrorRemotes(r *git.Repository, policy ssrf.GitRemotePolicy) ([]ss
 	}
 
 	return remotes, nil
+}
+
+// scanned remembers, per mirror, the state of its refs at the last LFS scan
+// that succeeded. It lives in memory: after a restart every LFS mirror is
+// scanned once more, which also retries objects a previous run failed on.
+type scanned struct {
+	mu    stdsync.Mutex
+	state map[string]string
+}
+
+var lfsScanned = &scanned{state: map[string]string{}}
+
+func (s *scanned) done(repo, state string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return state != "" && s.state[repo] == state
+}
+
+func (s *scanned) record(repo, state string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.state[repo] = state
+}
+
+// refState is a digest of every ref in the repository and what it points
+// at. It changes exactly when a ref is added, removed or moved.
+func refState(ctx context.Context, path string) (string, error) {
+	out, err := git.NewCommand("for-each-ref", "--format=%(objectname) %(refname)").
+		WithContext(ctx).RunInDir(path)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(out)), nil
 }
 
 // Spec derives the spec used for pull mirrors and implements Runner.
@@ -180,9 +215,22 @@ func (m mirrorPull) Func(ctx context.Context) func() {
 							return
 						}
 
+						// Looking for LFS pointers walks the whole history,
+						// which on a large repository takes a core for
+						// minutes. Once that has succeeded for a set of refs
+						// there is nothing new to find until a ref moves.
+						state, stateErr := refState(ctx, r.Path)
+						if stateErr == nil && lfsScanned.done(name, state) {
+							logger.Debug("lfs scan skipped, no ref changed since the last one", "repo", name)
+							return
+						}
+
 						if err := backend.StoreRepoMissingLFSObjects(ctx, repo, dbx, datastore, client); err != nil {
 							logger.Error("failed to store missing lfs objects", "err", err, "path", r.Path)
 							return
+						}
+						if stateErr == nil {
+							lfsScanned.record(name, state)
 						}
 					}
 				})

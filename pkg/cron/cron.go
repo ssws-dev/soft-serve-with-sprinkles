@@ -29,11 +29,31 @@ func (l cronLogger) Error(err error, msg string, keysAndValues ...interface{}) {
 	l.logger.Error(msg, append(keysAndValues, "err", err)...)
 }
 
+// skipLogger reports a skipped run as a warning: cron itself logs it as
+// routine information, which this server only shows when debugging.
+type skipLogger struct{ cronLogger }
+
+// Info implements cron.Logger.
+func (l skipLogger) Info(msg string, keysAndValues ...interface{}) {
+	if msg == "skip" {
+		l.logger.Warn("scheduled job is still running, skipping this run", keysAndValues...)
+		return
+	}
+	l.cronLogger.Info(msg, keysAndValues...)
+}
+
 // NewScheduler returns a new Cron.
 func NewScheduler(ctx context.Context) *Scheduler {
 	logger := cronLogger{log.FromContext(ctx).WithPrefix("cron")}
 	return &Scheduler{
-		Cron: cron.New(cron.WithLogger(logger)),
+		Cron: cron.New(
+			cron.WithLogger(logger),
+			// A job that is still running when its next turn comes is
+			// skipped. Without this a slow job, such as a mirror sync of a
+			// very large repository, was started again on top of itself
+			// every interval.
+			cron.WithChain(cron.SkipIfStillRunning(skipLogger{logger})),
+		),
 	}
 }
 
