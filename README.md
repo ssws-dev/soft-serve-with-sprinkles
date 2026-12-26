@@ -95,6 +95,7 @@ The other ways to install, and what to set for a real server, are in
 | [Repositories](docs/repositories.md) | Creating, nesting, mirroring, renaming, metadata, commit statuses, webhooks |
 | [The TUI](docs/tui.md) | Browsing over SSH and locally |
 | [Hooks](docs/hooks.md) | Server-side git hooks |
+| [Jujutsu (jj)](docs/jj.md) | Change IDs in the web UI; the experimental jj-server front door |
 | [CI/CD](ci.md) | `sprinkle-runner`, commit statuses, branch protection, reading logs, log sources |
 | [Skins and tenants](tenant-site.md) | A look per instance or per hostname, landing pages |
 | [Docker](docker.md) and [systemd](systemd.md) | Running it as a container or a service |
