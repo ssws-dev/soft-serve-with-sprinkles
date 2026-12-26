@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query'
 import { apiGet, repoUrl } from './api'
+import { getToken } from './token'
 import {
   blobSchema,
   checksSchema,
@@ -16,6 +17,8 @@ import {
   reviewsSchema,
   wikiSchema,
   instanceMetaSchema,
+  wipSchema,
+  type Wip,
   landingSchema,
   epicsSchema,
   epicTimelineSchema,
@@ -242,5 +245,29 @@ export function useLanding(enabled: boolean) {
     enabled,
     retry: false, // a 404 (file or repo not there yet) is a normal, expected outcome
     staleTime: 5 * 60 * 1000,
+  })
+}
+
+// useWip reads a repository's work in progress in Jujutsu from the jj
+// companion service. It is asked only on a server that has one, and answers
+// null where the repository has not been used with jj or the reader may not
+// see it: the companion gives one 404 for all of those.
+export function useWip(repo: string) {
+  const meta = useInstanceMeta()
+  const on = meta.data?.jj === true && !meta.data?.tenant && repo.length > 0
+  return useQuery({
+    queryKey: ['wip', repo],
+    enabled: on,
+    retry: false,
+    refetchInterval: 15000,
+    queryFn: async (): Promise<Wip | null> => {
+      const headers: Record<string, string> = { Accept: 'application/json' }
+      const token = getToken()
+      if (token) headers.Authorization = `token ${token}`
+      const path = repo.split('/').map(encodeURIComponent).join('/')
+      const res = await fetch(`/jj/v1/repos/${path}/wip`, { headers })
+      if (!res.ok) return null
+      return wipSchema.parse(await res.json())
+    },
   })
 }

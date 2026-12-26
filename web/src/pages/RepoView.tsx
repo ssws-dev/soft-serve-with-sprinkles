@@ -1,6 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout'
-import { useChecks, useEpics, useRefs, useRepo } from '../lib/queries'
+import { useChecks, useEpics, useRefs, useRepo, useWip } from '../lib/queries'
 import { CopyButton, cx, ErrorState, Spinner } from '../components/ui'
 import RefSelect from '../components/repo/RefSelect'
 import FileBrowser from '../components/repo/FileBrowser'
@@ -11,6 +11,7 @@ import IssuesList from '../components/repo/IssuesList'
 import IssueThread from '../components/repo/IssueThread'
 import ReleasesList from '../components/repo/ReleasesList'
 import CompareView from '../components/repo/CompareView'
+import WorkInProgress from '../components/repo/WorkInProgress'
 import ChecksList from '../components/repo/ChecksList'
 import WikiView from '../components/repo/WikiView'
 import PipelineEpics from '../components/repo/PipelineEpics'
@@ -46,6 +47,11 @@ export default function RepoView() {
   const checksQuery = useChecks(repo, 1)
   const onCiTab = sp.get('tab') === 'ci'
   const hasChecks = (checksQuery.data?.checks ?? []).length > 0 || onCiTab
+  // The In progress tab appears for a repository somebody uses with Jujutsu,
+  // on a server that has the jj companion service.
+  const wipQuery = useWip(repo)
+  const onWipTab = sp.get('tab') === 'wip'
+  const hasWip = wipQuery.data != null
 
   const navigate = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(sp)
@@ -123,6 +129,7 @@ export default function RepoView() {
                   !onWikiTab &&
                   !onCompareTab &&
                   !onCiTab &&
+                  !onWipTab &&
                   !onPipelineTab,
               )}
             >
@@ -171,6 +178,24 @@ export default function RepoView() {
                 className={tabClass(onCiTab)}
               >
                 CI
+              </button>
+            )}
+            {hasWip && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate({
+                    tab: 'wip',
+                    sha: null,
+                    blob: null,
+                    path: null,
+                    issue: null,
+                    epic: null,
+                  })
+                }
+                className={tabClass(onWipTab)}
+              >
+                In progress
               </button>
             )}
             {hasWiki && (
@@ -243,6 +268,8 @@ export default function RepoView() {
             />
           ) : onPipelineTab ? (
             <PipelineEpics repo={repo} onOpen={(slug) => navigate({ epic: slug })} />
+          ) : onWipTab ? (
+            <WorkInProgress repo={repo} onOpenCommit={(sha) => navigate({ tab: 'commits', sha })} />
           ) : onCiTab ? (
             <ChecksList repo={repo} onOpenCommit={(sha) => navigate({ tab: 'commits', sha })} />
           ) : onCompareTab ? (

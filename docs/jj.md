@@ -43,6 +43,14 @@ caller by asking the forge about the token it was sent. A repository
 named `jj/v1/...` or `jj_server.*` would be hidden behind these paths
 while the setting is on.
 
+On such a server, a repository that somebody uses through jj gets an **In
+progress** tab in the web UI: each person's stacks of changes that are on no
+branch yet, newest first, with the change being edited, conflicts, and the
+branch each stack starts from. The companion serves it
+(`/jj/v1/repos/<repo>/wip`) to people who may push to the repository, and
+the tab is absent for everyone else and for repositories nobody uses with
+jj.
+
 With the setting absent, none of this exists: no routes, no HTTP/2 without
 TLS, nothing in the API.
 

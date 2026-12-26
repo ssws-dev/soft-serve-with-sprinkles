@@ -484,6 +484,8 @@ export const instanceMetaSchema = z.object({
   // Optional so a pre-skin server (or a hand-written mock) still parses.
   skin: skinSchema.optional(),
   tenant: tenantSchema.optional(),
+  // True when the server fronts a Jujutsu companion service.
+  jj: z.boolean().optional(),
 })
 export type InstanceMeta = z.infer<typeof instanceMetaSchema>
 
@@ -500,3 +502,39 @@ export const runArtifactsSchema = z.object({
   context: z.string(),
   artifacts: z.array(z.object({ name: z.string(), size: z.number() })),
 })
+
+// Work in progress in Jujutsu: what each user of the repository has that is
+// not on any branch yet. Served by the optional jj companion service.
+export const wipCommitSchema = z.object({
+  id: z.string(),
+  change_id: z.string(),
+  subject: z.string(),
+  author: z.string(),
+  when: z.number(),
+  conflict: z.boolean().optional(),
+  empty: z.boolean().optional(),
+  working_copy: z.array(z.string()).nullish(),
+  bookmarks: z.array(z.string()).nullish(),
+})
+export type WipCommit = z.infer<typeof wipCommitSchema>
+
+export const wipStackSchema = z.object({
+  commits: z.array(wipCommitSchema),
+  base: z.string().optional(),
+  base_branches: z.array(z.string()).nullish(),
+  more: z.boolean().optional(),
+})
+export type WipStack = z.infer<typeof wipStackSchema>
+
+export const wipUserSchema = z.object({
+  user: z.string(),
+  settling: z.boolean().optional(),
+  stacks: z.array(wipStackSchema),
+  bookmarks: z.array(
+    z.object({ name: z.string(), target: z.string().optional(), state: z.string() }),
+  ),
+})
+export type WipUser = z.infer<typeof wipUserSchema>
+
+export const wipSchema = z.object({ users: z.array(wipUserSchema) })
+export type Wip = z.infer<typeof wipSchema>
