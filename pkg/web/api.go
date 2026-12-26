@@ -60,6 +60,8 @@ func APIController(_ context.Context, r *mux.Router) {
 	s.HandleFunc("/repos/{repo:.*}/issues", apiIssues).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/statuses/{sha:[0-9a-fA-F]+}", apiPostStatus).Methods(http.MethodPost)
 	s.HandleFunc("/repos/{repo:.*}/statuses/{sha:[0-9a-fA-F]+}/log", apiGetStatusLog).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/statuses/{sha:[0-9a-fA-F]+}/artifacts", apiGetStatusArtifacts).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/statuses/{sha:[0-9a-fA-F]+}/artifacts/{name}", apiGetStatusArtifact).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/statuses", apiGetStatuses).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/checks", apiGetChecks).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/releases/{tag}/assets/{name}", apiUploadAsset).Methods(http.MethodPut)
@@ -911,6 +913,88 @@ func apiGetStatuses(w http.ResponseWriter, r *http.Request) {
 // many bytes, for polling a run in flight: X-Status-State is the status's
 // state as of this response, and a client keeps asking, from the number of
 // bytes it has, until that is no longer "pending".
+// runStatusFromRequest finds the status whose run a log or artifact
+// request is about, answering the request itself when there is none.
+func runStatusFromRequest(w http.ResponseWriter, r *http.Request, rp proto.Repository) (models.CommitStatus, bool) {
+	ctx := r.Context()
+	st, err := backend.FromContext(ctx).RunStatus(ctx, rp.ID(),
+		strings.ToLower(mux.Vars(r)["sha"]), r.URL.Query().Get("context"))
+	switch {
+	case errors.Is(err, backend.ErrNoRunLog):
+		apiError(w, http.StatusNotFound, "no run log for this commit")
+	case errors.Is(err, backend.ErrAmbiguousRunLog):
+		apiError(w, http.StatusBadRequest, "several statuses have a run log; pass context")
+	case err != nil:
+		log.Error("api: failed to read statuses", "repo", rp.Name(), "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to read statuses")
+	default:
+		return st, true
+	}
+	return st, false
+}
+
+// runFetchError answers a request whose fetch from the runner failed.
+func runFetchError(w http.ResponseWriter, err error) {
+	if errors.Is(err, backend.ErrNoRunLog) {
+		apiError(w, http.StatusNotFound, "no run log for this commit")
+		return
+	}
+	apiError(w, http.StatusBadGateway, "the runner did not answer")
+}
+
+// apiGetStatusArtifacts lists the files the CI run behind a status
+// uploaded. Like the log, the list is fetched from the runner by this
+// server for a caller who may read the repository.
+func apiGetStatusArtifacts(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	st, ok := runStatusFromRequest(w, r, rp)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	artifacts, err := backend.FromContext(ctx).RunArtifacts(ctx, rp.Name(), st.TargetURL)
+	if err != nil {
+		runFetchError(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	apiJSON(w, http.StatusOK, map[string]any{"context": st.Context, "artifacts": artifacts})
+}
+
+// apiGetStatusArtifact relays one artifact as a download. An artifact is
+// whatever a workflow uploaded, so it is never shown inline: attachment
+// disposition and nosniff keep an uploaded HTML file from running here.
+func apiGetStatusArtifact(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	st, ok := runStatusFromRequest(w, r, rp)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	name := mux.Vars(r)["name"]
+	body, size, err := backend.FromContext(ctx).RunArtifact(ctx, rp.Name(), st.TargetURL, name)
+	if err != nil {
+		runFetchError(w, err)
+		return
+	}
+	defer body.Close() //nolint:errcheck
+	w.Header().Set("Content-Type", "application/octet-stream")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Content-Disposition", `attachment; filename="`+name+`"`)
+	w.Header().Set("Cache-Control", "no-store")
+	if size >= 0 {
+		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
+	}
+	w.WriteHeader(http.StatusOK)
+	io.Copy(w, body) //nolint:errcheck,gosec
+}
+
 // checkMeta is one status in a repository's history of checks: the status
 // itself plus enough of its commit to say what was checked.
 type checkMeta struct {
@@ -1005,27 +1089,13 @@ func apiGetStatusLog(w http.ResponseWriter, r *http.Request) {
 		}
 		offset = n
 	}
-	be := backend.FromContext(ctx)
-	st, err := be.RunStatus(ctx, rp.ID(), strings.ToLower(mux.Vars(r)["sha"]), q.Get("context"))
-	switch {
-	case errors.Is(err, backend.ErrNoRunLog):
-		apiError(w, http.StatusNotFound, "no run log for this commit")
-		return
-	case errors.Is(err, backend.ErrAmbiguousRunLog):
-		apiError(w, http.StatusBadRequest, "several statuses have a run log; pass context")
-		return
-	case err != nil:
-		log.Error("api: failed to read statuses", "repo", rp.Name(), "err", err)
-		apiError(w, http.StatusInternalServerError, "failed to read statuses")
+	st, ok := runStatusFromRequest(w, r, rp)
+	if !ok {
 		return
 	}
-	body, err := be.RunLog(ctx, rp.Name(), st.TargetURL, offset)
+	body, err := backend.FromContext(ctx).RunLog(ctx, rp.Name(), st.TargetURL, offset)
 	if err != nil {
-		if errors.Is(err, backend.ErrNoRunLog) {
-			apiError(w, http.StatusNotFound, "no run log for this commit")
-			return
-		}
-		apiError(w, http.StatusBadGateway, "the runner did not return the log")
+		runFetchError(w, err)
 		return
 	}
 	defer body.Close() //nolint:errcheck

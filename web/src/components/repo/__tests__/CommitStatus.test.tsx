@@ -70,6 +70,15 @@ function mockApi(state: string, logStatus = 200) {
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input)
       calls.push(url)
+      if (url.includes('/artifacts')) {
+        return new Response(
+          JSON.stringify({
+            context: 'sprinkle-runner',
+            artifacts: state === 'failure' ? [{ name: 'report.zip', size: 2048 }] : [],
+          }),
+          { status: 200 },
+        )
+      }
       if (url.includes('/log')) {
         return logStatus === 200
           ? new Response(JSON.stringify(log(state)), { status: 200 })
@@ -130,6 +139,14 @@ describe('StatusList', () => {
     expect(screen.getByText('<img src=x onerror=alert(1)>')).toBeTruthy()
     expect(document.querySelector('img')).toBeNull()
 
+    // The run's artifacts are listed with the log, as downloads from the
+    // forge's own API.
+    expect(await screen.findByRole('button', { name: '↓ report.zip' })).toBeTruthy()
+    expect(screen.getByText('2.0 KB')).toBeTruthy()
+    expect(
+      calls.some((u) => u.includes(`/statuses/${SHA}/artifacts?context=sprinkle-runner`)),
+    ).toBe(true)
+
     fireEvent.click(screen.getByRole('button', { name: 'hide log' }))
     await waitFor(() => expect(screen.queryByTestId('run-log')).toBeNull())
   })
@@ -141,6 +158,8 @@ describe('StatusList', () => {
     await screen.findByTestId('run-log')
     expect(screen.getByText(/Running\. This log updates by itself\./)).toBeTruthy()
     expect(screen.getByText('go test').closest('details')?.open).toBe(true)
+    // No artifacts, no artifacts box.
+    expect(screen.queryByTestId('run-artifacts')).toBeNull()
   })
 
   it('says so when the runner no longer has the log', async () => {

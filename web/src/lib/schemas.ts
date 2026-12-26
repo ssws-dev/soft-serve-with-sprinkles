@@ -491,3 +491,9 @@ export const landingSchema = z.object({
   content: z.string(),
 })
 export type Landing = z.infer<typeof landingSchema>
+
+// The files a CI run's workflows uploaded, as the server lists them.
+export const runArtifactsSchema = z.object({
+  context: z.string(),
+  artifacts: z.array(z.object({ name: z.string(), size: z.number() })),
+})

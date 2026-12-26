@@ -512,6 +512,11 @@ The forge can fetch a run's log itself and hand it to anyone who may read the
 repository. Nothing but the forge has to reach the runner, and no grant ever
 leaves the server.
 
+With logs, the history of checks and artifacts all served by the forge, the
+runner's own pages are optional. A runner that only the forge can reach still
+gives every reader everything, and the "details" link on a status is then just
+a link that does not open for them.
+
 ```bash
 # over SSH: the log of HEAD's run, or of any revision
 ssh -p 23231 git.example.com repo status myrepo --log
@@ -531,6 +536,10 @@ curl -H "Authorization: token $TOKEN" \
   appears once a repository has had a check reported. The list is
   `GET /api/v1/repos/{repo}/checks` and comes from the statuses the forge
   stores, so it works with any reporter, not only sprinkle-runner.
+- **Artifacts** a run uploaded are listed with its log in the web UI and
+  download through the forge:
+  `GET /api/v1/repos/{repo}/statuses/{sha}/artifacts` lists them and
+  `.../artifacts/{name}` is the file, always as an attachment.
 - `--context NAME` (`?context=NAME`) picks the status when more than one of a
   commit's statuses has a log.
 - `?offset=N` skips the first N bytes, and the `X-Status-State` header carries

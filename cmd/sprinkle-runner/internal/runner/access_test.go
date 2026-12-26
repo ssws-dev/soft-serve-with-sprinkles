@@ -160,6 +160,7 @@ var runRoutes = []string{
 	"/runs/%s",
 	"/runs/%s?raw=1",
 	"/runs/%s?partial=1",
+	"/runs/%s/artifacts",
 	"/runs/%s/artifacts/out.zip",
 }
 
@@ -262,6 +263,9 @@ func TestGrantOpensItsRepositorysRuns(t *testing.T) {
 	}
 	if body := f.get(withCookie, "/runs/"+secret+"/artifacts/out.zip").Body.String(); body != "artifact-bytes" {
 		t.Errorf("artifact = %q", body)
+	}
+	if body := f.get(withCookie, "/runs/"+secret+"/artifacts").Body.String(); body != `{"artifacts":[{"name":"out.zip","size":14}]}`+"\n" {
+		t.Errorf("artifact list = %q", body)
 	}
 	list := f.get(withCookie, "/runs").Body.String()
 	if !strings.Contains(list, "team/secret") || strings.Contains(list, "team/other") {

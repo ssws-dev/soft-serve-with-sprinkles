@@ -1,7 +1,8 @@
-import { ApiError } from '../../lib/api'
-import { useRunLog } from '../../lib/queries'
+import { useState } from 'react'
+import { ApiError, apiDownload, repoUrl } from '../../lib/api'
+import { useRunArtifacts, useRunLog } from '../../lib/queries'
 import type { LogJob, LogLine, LogStep } from '../../lib/schemas'
-import { cx } from '../ui'
+import { cx, formatBytes } from '../ui'
 
 // The 16-colour ANSI palette, tuned for the dark log panel. A log is shown
 // on the same dark panel in both themes, the way a terminal would show it.
@@ -108,6 +109,54 @@ function Job({ job, running }: { job: LogJob; running: boolean }) {
   )
 }
 
+// Artifacts lists the files the run uploaded, each a download relayed by
+// the forge. It shows nothing when there are none, or when the runner does
+// not keep artifacts.
+function Artifacts({
+  repo,
+  sha,
+  context,
+  live,
+}: {
+  repo: string
+  sha: string
+  context: string
+  live: boolean
+}) {
+  const query = useRunArtifacts(repo, sha, context, live)
+  const [failed, setFailed] = useState('')
+  const artifacts = query.data?.artifacts ?? []
+  if (artifacts.length === 0) return null
+  return (
+    <div className="border-b border-white/10 px-4 py-2 text-xs" data-testid="run-artifacts">
+      <div className="mb-1 text-neutral-500">Artifacts</div>
+      <ul className="space-y-1">
+        {artifacts.map((a) => (
+          <li key={a.name} className="flex items-baseline gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setFailed('')
+                apiDownload(
+                  repoUrl(repo, `/statuses/${sha}/artifacts/${encodeURIComponent(a.name)}`, {
+                    context,
+                  }),
+                  a.name,
+                ).catch(() => setFailed(a.name))
+              }}
+              className="font-mono text-sky-300 hover:underline"
+            >
+              ↓ {a.name}
+            </button>
+            <span className="text-neutral-500">{formatBytes(a.size)}</span>
+            {failed === a.name && <span className="text-red-400">download failed</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
+
 // RunLog is the log of the CI run behind one commit status, read through
 // the forge and grouped into jobs and steps. It follows a run in flight.
 export default function RunLog({
@@ -145,6 +194,7 @@ export default function RunLog({
           ● Running. This log updates by itself.
         </div>
       )}
+      <Artifacts repo={repo} sha={sha} context={context} live={running} />
       {empty && (
         <div className="px-4 py-3 font-mono text-xs text-neutral-600">
           {running ? '(no output yet)' : '(empty log)'}

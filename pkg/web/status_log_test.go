@@ -39,7 +39,19 @@ func TestStatusLogEndpoint(t *testing.T) {
 		asked = append(asked, r.URL.Path)
 		repo := strings.ReplaceAll(strings.Split(strings.TrimPrefix(r.URL.Path, "/runs/"), "/")[0], "__", "/")
 		if _, ok := cigrant.Verify("shared", repo, r.URL.Query().Get(cigrant.Param), time.Now()); !ok ||
-			r.URL.Query().Get("raw") == "" || strings.HasSuffix(r.URL.Path, "/gone") {
+			(r.URL.Query().Get("raw") == "" && !strings.Contains(r.URL.Path, "/artifacts")) || strings.HasSuffix(r.URL.Path, "/gone") {
+			http.NotFound(w, r)
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/artifacts") {
+			fmt.Fprint(w, `{"artifacts":[{"name":"report.zip","size":9},{"name":"../evil","size":1},{"name":"x y","size":1}]}`) //nolint:errcheck
+			return
+		}
+		if strings.HasSuffix(r.URL.Path, "/artifacts/report.zip") {
+			fmt.Fprint(w, "<html>zip") //nolint:errcheck
+			return
+		}
+		if strings.Contains(r.URL.Path, "/artifacts/") {
 			http.NotFound(w, r)
 			return
 		}
@@ -147,6 +159,47 @@ func TestStatusLogEndpoint(t *testing.T) {
 		if s.HasLog != (s.Context == "ci") {
 			t.Fatalf("status %q: hasLog = %v", s.Context, s.HasLog)
 		}
+	}
+
+	// Artifacts: the runner's list, minus names that are not one plain
+	// path segment, and each file as a download that a browser will not
+	// render.
+	get := func(caller, path string) *httptest.ResponseRecorder {
+		req := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
+			"/api/v1/repos/"+hiddenName+"/statuses/"+grantSHA+path, nil)
+		if auth := f.callers[caller](hiddenName); auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		rec := httptest.NewRecorder()
+		f.handler.ServeHTTP(rec, req)
+		return rec
+	}
+	if w := get("owner-token", "/artifacts"); w.Code != http.StatusOK ||
+		strings.TrimSpace(w.Body.String()) != `{"artifacts":[{"name":"report.zip","size":9}],"context":"ci"}` {
+		t.Fatalf("artifact list: %d %s", w.Code, w.Body.String())
+	}
+	w = get("owner-token", "/artifacts/report.zip")
+	if w.Code != http.StatusOK || w.Body.String() != "<html>zip" ||
+		w.Header().Get("Content-Type") != "application/octet-stream" ||
+		w.Header().Get("X-Content-Type-Options") != "nosniff" ||
+		w.Header().Get("Content-Disposition") != `attachment; filename="report.zip"` {
+		t.Fatalf("artifact download: %d %q %v", w.Code, w.Body.String(), w.Header())
+	}
+	for _, bad := range []string{"/artifacts/missing.zip", "/artifacts/..%2Fevil", "/artifacts/.hidden"} {
+		if w := get("owner-token", bad); w.Code == http.StatusOK || strings.Contains(w.Body.String(), "zip") {
+			t.Fatalf("%s: %d %q", bad, w.Code, w.Body.String())
+		}
+	}
+	asked = nil
+	for _, caller := range []string{"anonymous", "stranger-token", "bad-token"} {
+		for _, path := range []string{"/artifacts", "/artifacts/report.zip"} {
+			if w := get(caller, path); w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "zip") {
+				t.Fatalf("%s %s: %d %q", caller, path, w.Code, w.Body.String())
+			}
+		}
+	}
+	if len(asked) != 0 {
+		t.Fatalf("the runner was asked for artifacts on behalf of callers without access: %v", asked)
 	}
 
 	// Statuses with no log here, and a run the runner no longer has.

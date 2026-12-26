@@ -20,6 +20,7 @@ import {
   epicsSchema,
   epicTimelineSchema,
   repoMetaSchema,
+  runArtifactsSchema,
   runLogSchema,
   reposSchema,
   treeSchema,
@@ -153,6 +154,19 @@ export function useRunLog(repo: string, sha: string, context: string, enabled: b
     enabled: enabled && repo.length > 0 && sha.length > 0,
     retry: false,
     refetchInterval: (query) => (query.state.data?.state === 'pending' ? 3000 : false),
+  })
+}
+
+// useRunArtifacts lists the files a status's CI run uploaded. `live` is
+// whether the run is still going: uploads land while it runs.
+export function useRunArtifacts(repo: string, sha: string, context: string, live: boolean) {
+  return useQuery({
+    queryKey: ['run-artifacts', repo, sha, context],
+    queryFn: () =>
+      apiGet(repoUrl(repo, `/statuses/${sha}/artifacts`, { context }), runArtifactsSchema),
+    enabled: repo.length > 0 && sha.length > 0,
+    retry: false,
+    refetchInterval: live ? 5000 : false,
   })
 }
 

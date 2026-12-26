@@ -2,9 +2,11 @@ package backend
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"strings"
@@ -42,8 +44,18 @@ const (
 // runLogClient fetches from runners. It never follows a redirect: the
 // address was checked against the configured runners, and a redirect would
 // carry the request, grant included, somewhere that was not.
+//
+// There is no overall timeout, because an artifact is relayed at the pace
+// of whoever is downloading it; the caller's context ends the fetch when
+// they leave. A runner that does not answer is given up on quickly.
 var runLogClient = &http.Client{
-	Timeout: 60 * time.Second,
+	Transport: &http.Transport{
+		DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
+		TLSHandshakeTimeout:   10 * time.Second,
+		ResponseHeaderTimeout: 30 * time.Second,
+		MaxIdleConns:          8,
+		IdleConnTimeout:       time.Minute,
+	},
 	CheckRedirect: func(*http.Request, []*http.Request) error {
 		return http.ErrUseLastResponse
 	},
@@ -115,36 +127,53 @@ func (b *Backend) RunStatus(ctx context.Context, repoID int64, sha, statusContex
 	}
 }
 
-// RunLog returns the log of the run a status links to, from byte offset on.
-// The body is empty when the log has nothing past offset yet.
+// runFetch asks the runner behind a status link for something of that
+// run's: suffix is appended to the run's address and query added to it.
 //
 // The caller must have checked that whoever asked may read the repository:
 // the server fetches with a grant it mints for itself, so this is the only
 // check there is. The link is one a writer of the repository chose, so the
 // fetch goes only to a configured runner, never wherever the link points.
-func (b *Backend) RunLog(ctx context.Context, repo, target string, offset int64) (io.ReadCloser, error) {
+func (b *Backend) runFetch(ctx context.Context, repo, target, suffix string, query url.Values, header http.Header) (*http.Response, error) {
 	cfg := config.FromContext(ctx).Statuses
 	u, ok := runLogURL(cfg.Runners(), target)
 	if !ok || cfg.GrantSecret == "" {
 		return nil, ErrNoRunLog
 	}
-	q := url.Values{}
-	q.Set("raw", "1")
-	q.Set(cigrant.Param, cigrant.Mint(cfg.GrantSecret, repo, time.Now().Add(runLogGrantTTL)))
-	u.RawQuery = q.Encode()
+	u.Path += suffix
+	if query == nil {
+		query = url.Values{}
+	}
+	query.Set(cigrant.Param, cigrant.Mint(cfg.GrantSecret, repo, time.Now().Add(runLogGrantTTL)))
+	u.RawQuery = query.Encode()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
 		return nil, ErrRunLogUnavailable
 	}
-	if offset > 0 {
-		req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	for k, v := range header {
+		req.Header[k] = v
 	}
 	resp, err := runLogClient.Do(req)
 	if err != nil {
 		// The error text holds the request URL, and with it the grant.
-		b.logger.Warn("run log fetch failed", "repo", repo, "runner", u.Host)
+		b.logger.Warn("runner fetch failed", "repo", repo, "runner", u.Host)
 		return nil, ErrRunLogUnavailable
+	}
+	return resp, nil
+}
+
+// RunLog returns the log of the run a status links to, from byte offset on.
+// The body is empty when the log has nothing past offset yet. See runFetch
+// for what the caller must have checked.
+func (b *Backend) RunLog(ctx context.Context, repo, target string, offset int64) (io.ReadCloser, error) {
+	header := http.Header{}
+	if offset > 0 {
+		header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
+	}
+	resp, err := b.runFetch(ctx, repo, target, "", url.Values{"raw": {"1"}}, header)
+	if err != nil {
+		return nil, err
 	}
 	switch resp.StatusCode {
 	case http.StatusPartialContent:
@@ -167,4 +196,70 @@ func (b *Backend) RunLog(ctx context.Context, repo, target string, offset int64)
 		io.Reader
 		io.Closer
 	}{io.LimitReader(resp.Body, maxRunLogBytes), resp.Body}, nil
+}
+
+// RunArtifact is one file a run's workflows uploaded.
+type RunArtifact struct {
+	Name string `json:"name"`
+	Size int64  `json:"size"`
+}
+
+// artifactNameOK accepts the names a runner lists: one plain path segment.
+func artifactNameOK(name string) bool {
+	if name == "" || len(name) > 255 || name[0] == '.' || name[0] == '-' {
+		return false
+	}
+	for _, r := range name {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '.', r == '_', r == '-':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// RunArtifacts lists the artifacts of the run a status links to. See
+// runFetch for what the caller must have checked.
+func (b *Backend) RunArtifacts(ctx context.Context, repo, target string) ([]RunArtifact, error) {
+	resp, err := b.runFetch(ctx, repo, target, "/artifacts", nil, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	if resp.StatusCode != http.StatusOK {
+		return nil, ErrRunLogUnavailable
+	}
+	var body struct {
+		Artifacts []RunArtifact `json:"artifacts"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
+		return nil, ErrRunLogUnavailable
+	}
+	out := make([]RunArtifact, 0, len(body.Artifacts))
+	for _, a := range body.Artifacts {
+		// The names come from another machine and end up in links.
+		if artifactNameOK(a.Name) && a.Size >= 0 {
+			out = append(out, a)
+		}
+	}
+	return out, nil
+}
+
+// RunArtifact opens one artifact of the run a status links to, and returns
+// its size, or -1 when the runner did not say. See runFetch for what the
+// caller must have checked.
+func (b *Backend) RunArtifact(ctx context.Context, repo, target, name string) (io.ReadCloser, int64, error) {
+	if !artifactNameOK(name) {
+		return nil, 0, ErrRunLogUnavailable
+	}
+	resp, err := b.runFetch(ctx, repo, target, "/artifacts/"+name, nil, nil)
+	if err != nil {
+		return nil, 0, err
+	}
+	if resp.StatusCode != http.StatusOK {
+		resp.Body.Close() //nolint:errcheck
+		return nil, 0, ErrRunLogUnavailable
+	}
+	return resp.Body, resp.ContentLength, nil
 }

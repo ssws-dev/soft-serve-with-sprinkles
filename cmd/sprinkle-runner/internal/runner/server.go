@@ -53,6 +53,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /webhook", s.handleWebhook)
 	mux.HandleFunc("GET /runs", s.handleRunList)
 	mux.HandleFunc("GET /runs/{repo}/{run}", s.handleRunLog)
+	mux.HandleFunc("GET /runs/{repo}/{run}/artifacts", s.handleArtifactList)
 	mux.HandleFunc("GET /runs/{repo}/{run}/artifacts/{name}", s.handleArtifact)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
@@ -229,6 +230,24 @@ func (s *Server) handleRunLog(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	renderRunPage(w, pd, rl)
+}
+
+// handleArtifactList lists a run's artifacts as JSON, for the forge, which
+// shows them on its own pages and relays the downloads.
+func (s *Server) handleArtifactList(w http.ResponseWriter, r *http.Request) {
+	runID, done := s.runFor(w, r, false)
+	if done {
+		return
+	}
+	type item struct {
+		Name string `json:"name"`
+		Size int64  `json:"size"`
+	}
+	out := []item{}
+	for _, a := range s.Runner.ListArtifacts(runID) {
+		out = append(out, item{Name: a.Name, Size: a.Size})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"artifacts": out})
 }
 
 // handleArtifact serves one artifact as a download. Artifacts are whatever a
