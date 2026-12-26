@@ -181,6 +181,9 @@ func main() {
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if n := run.RecoverAbandoned(ctx); n > 0 {
+		logger.Warn("closed runs a previous process left unfinished", "runs", n)
+	}
 	run.Start(ctx)
 
 	httpSrv := &http.Server{

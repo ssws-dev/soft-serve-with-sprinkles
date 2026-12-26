@@ -92,6 +92,14 @@ type Reporter interface {
 	Report(ctx context.Context, job Job, runID, state, description string)
 }
 
+// RunChecker is an optional part of a Reporter: it says whether the forge
+// still shows a run as pending. Recovery asks before reporting an abandoned
+// run as failed, so that it never overwrites the result of a later run of
+// the same commit.
+type RunChecker interface {
+	StillPending(ctx context.Context, job Job, runID string) bool
+}
+
 // NopReporter discards all reports.
 type NopReporter struct{}
 
@@ -193,12 +201,26 @@ func (r *Runner) Start(ctx context.Context) {
 		go func() {
 			defer r.wg.Done()
 			for job := range r.jobs {
+				if ctx.Err() != nil {
+					// Shutting down: a run started now would be killed at
+					// once. Nothing has been reported for this job yet.
+					r.logger.Warn("dropping queued job: runner is stopping",
+						"repo", job.Repo, "ref", job.Ref, "sha", job.SHA[:8])
+					continue
+				}
 				if !r.claim(job) {
 					continue // parked; the worker that owns the repo runs it
 				}
 				for {
 					r.runOne(ctx, job)
 					next, ok := r.release(job.Repo)
+					// Shutting down: whatever was parked behind this run
+					// is dropped, not started only to be killed.
+					for ok && ctx.Err() != nil {
+						r.logger.Warn("dropping queued job: runner is stopping",
+							"repo", next.Repo, "ref", next.Ref, "sha", next.SHA[:8])
+						next, ok = r.release(job.Repo)
+					}
 					if !ok {
 						break
 					}
@@ -322,7 +344,12 @@ func (r *Runner) runOne(ctx context.Context, job Job) {
 		StartedAt:  started,
 		FinishedAt: time.Now(),
 	}
+	interrupted := ctx.Err() != nil
 	switch {
+	case interrupted:
+		res.State = "error"
+		res.Error = interruptedMsg
+		fmt.Fprintf(logf, "\nsprinkle-runner: %s\n", interruptedMsg)
 	case execErr != nil:
 		res.State = "error"
 		res.Error = execErr.Error()
@@ -344,13 +371,94 @@ func (r *Runner) runOne(ctx context.Context, job Job) {
 		"failure": "act: workflows failed",
 		"error":   "act: run error",
 	}[res.State]
-	r.reporter.Report(ctx, job, runID, res.State, desc)
+	if interrupted {
+		desc = "act: run interrupted (runner stopped)"
+	}
+	// The result is reported even when ctx is what ended the run: a run
+	// that was interrupted must not be left showing as pending.
+	reportCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalReportTimeout)
+	r.reporter.Report(reportCtx, job, runID, res.State, desc)
+	cancel()
 	r.logger.Info("run finished", "repo", job.Repo, "sha", job.SHA[:8],
 		"state", res.State, "exit", code, "took", res.FinishedAt.Sub(started).Round(time.Millisecond))
 
 	if err := r.prune(job.Repo); err != nil {
 		r.logger.Error("prune runs", "repo", job.Repo, "err", err)
 	}
+}
+
+const (
+	interruptedMsg = "the runner stopped before this run finished"
+	abandonedMsg   = "the runner was killed before this run finished"
+
+	finalReportTimeout = 15 * time.Second
+)
+
+// RecoverAbandoned closes the books on runs a previous process left
+// unfinished because it was killed outright (a crash, the OOM killer, a
+// power cut): a run dir with its job recorded and no result. Each gets a
+// result, a line in its log, and, if the forge still shows that very run as
+// pending, an error status, so nothing is left "running" for ever.
+//
+// Call it before Start: every unfinished run it finds is then one this
+// process did not start. It returns how many runs it closed.
+func (r *Runner) RecoverAbandoned(ctx context.Context) int {
+	base := filepath.Join(r.cfg.Workdir, "runs")
+	repos, err := os.ReadDir(base)
+	if err != nil {
+		return 0
+	}
+	n := 0
+	for _, repo := range repos {
+		if !repo.IsDir() {
+			continue
+		}
+		runs, err := os.ReadDir(filepath.Join(base, repo.Name()))
+		if err != nil {
+			continue
+		}
+		for _, run := range runs {
+			dir := filepath.Join(base, repo.Name(), run.Name())
+			if _, err := os.Stat(filepath.Join(dir, "result.json")); err == nil {
+				continue
+			}
+			data, err := os.ReadFile(filepath.Join(dir, "job.json"))
+			if err != nil {
+				continue // made before jobs were recorded; nothing to go on
+			}
+			var job Job
+			if err := json.Unmarshal(data, &job); err != nil || job.Validate() != nil || repoDir(job.Repo) != repo.Name() {
+				continue
+			}
+			runID := repo.Name() + "/" + run.Name()
+			started := time.Now()
+			if info, err := os.Stat(filepath.Join(dir, "job.json")); err == nil {
+				started = info.ModTime()
+			}
+			res := Result{Job: job, State: "error", ExitCode: -1, Error: abandonedMsg,
+				StartedAt: started, FinishedAt: time.Now()}
+			if out, err := json.MarshalIndent(res, "", "  "); err == nil {
+				if err := os.WriteFile(filepath.Join(dir, "result.json"), out, 0o644); err != nil {
+					r.logger.Error("write result", "dir", dir, "err", err)
+					continue
+				}
+			}
+			if logf, err := os.OpenFile(filepath.Join(dir, "log.txt"), os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644); err == nil {
+				fmt.Fprintf(logf, "\nsprinkle-runner: %s\n", abandonedMsg) //nolint:errcheck
+				logf.Close()                                               //nolint:errcheck,gosec
+			}
+			n++
+			// Only speak for this run if the forge still shows it as the
+			// pending one: the commit may have been built again since.
+			if checker, ok := r.reporter.(RunChecker); ok && !checker.StillPending(ctx, job, runID) {
+				r.logger.Info("abandoned run closed; status left alone", "run", runID)
+				continue
+			}
+			r.reporter.Report(ctx, job, runID, "error", "act: run interrupted (runner was killed)")
+			r.logger.Warn("abandoned run closed", "run", runID, "repo", job.Repo, "sha", job.SHA[:8])
+		}
+	}
+	return n
 }
 
 // RunInfo is one persisted run for the /runs listing.

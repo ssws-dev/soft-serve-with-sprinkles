@@ -77,3 +77,48 @@ func (s *StatusReporter) Report(ctx context.Context, job Job, runID, state, desc
 			"state", state, "code", resp.StatusCode, "body", strings.TrimSpace(string(msg)))
 	}
 }
+
+// StillPending implements RunChecker: it reports whether the forge's
+// current status for the job's commit is this run, still pending. Any
+// doubt (the forge cannot be asked, another run has reported since) is
+// false, so that recovery leaves the status alone.
+func (s *StatusReporter) StillPending(ctx context.Context, job Job, runID string) bool {
+	url := fmt.Sprintf("%s/api/v1/repos/%s/statuses?sha=%s",
+		strings.TrimRight(s.APIURL, "/"), job.Repo, job.SHA)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return false
+	}
+	req.Header.Set("Authorization", "token "+s.Token)
+	client := s.Client
+	if client == nil {
+		client = &http.Client{Timeout: 10 * time.Second}
+	}
+	resp, err := client.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	if resp.StatusCode != http.StatusOK {
+		return false
+	}
+	var body struct {
+		Statuses []struct {
+			Context   string `json:"context"`
+			State     string `json:"state"`
+			TargetURL string `json:"targetUrl"`
+		} `json:"statuses"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&body); err != nil {
+		return false
+	}
+	for _, st := range body.Statuses {
+		if st.Context != StatusContext {
+			continue
+		}
+		// The link may carry a grant after the run ID.
+		link, _, _ := strings.Cut(st.TargetURL, "?")
+		return st.State == "pending" && (s.PublicURL == "" || strings.HasSuffix(link, "/runs/"+runID))
+	}
+	return false
+}

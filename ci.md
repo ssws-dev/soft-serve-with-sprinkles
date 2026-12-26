@@ -458,6 +458,21 @@ Serve **webhook** against its `/webhook` endpoint (`-webhook-secret`, HMAC
 verified per the format above — and remember the SSRF wall: the webhook URL must
 resolve public).
 
+#### When the runner stops mid-run
+
+A run always gets an ending, so a commit is never left showing "running":
+
+- **Stopped normally** (`systemctl stop`, a restart, Ctrl-C): the run in
+  flight is killed and reported as `error`, "run interrupted (runner
+  stopped)". Jobs still waiting in the queue are dropped without being
+  started; nothing was reported for them, so push again (or re-trigger) to
+  build those commits.
+- **Killed outright** (a crash, the OOM killer, a power cut): the next start
+  finds the run dirs that have no result, gives each one a result and a
+  closing line in its log, and reports `error` for it. It first asks the forge
+  whether that run is still the pending one for its commit, and leaves the
+  status alone if a later run has reported since.
+
 #### Who can see a run
 
 A run's log and artifacts can hold whatever the repository holds, so the
