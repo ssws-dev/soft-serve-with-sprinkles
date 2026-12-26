@@ -144,3 +144,41 @@ func TestDisplayStatus(t *testing.T) {
 		t.Errorf("job with a failed step = %q", got)
 	}
 }
+
+// A log from something other than act keeps every line, in order, and is
+// not cut into "jobs" just because its lines start with a bracket.
+func TestParsePlainLog(t *testing.T) {
+	const log = "[2026-12-25T22:58:10] received team/app refs/heads/main\n" +
+		"[2026-12-25T22:58:41] step build: \x1b[32mok\x1b[0m\n" +
+		"cargo: Compiling app v0.1.0\n" +
+		"\n" +
+		"[2026-12-25T23:01:02] deployed\n"
+	run := Parse(strings.NewReader(log))
+	if len(run.Jobs) != 0 || len(run.Epilogue) != 0 {
+		t.Fatalf("jobs = %d, epilogue = %d, want a plain log", len(run.Jobs), len(run.Epilogue))
+	}
+	var got []string
+	for _, l := range run.Preamble {
+		got = append(got, l.Text())
+	}
+	want := []string{
+		"[2026-12-25T22:58:10] received team/app refs/heads/main",
+		"[2026-12-25T22:58:41] step build: ok",
+		"cargo: Compiling app v0.1.0",
+		"",
+		"[2026-12-25T23:01:02] deployed",
+	}
+	if strings.Join(got, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("lines = %q", got)
+	}
+	// Colour survives.
+	if l := run.Preamble[1]; len(l) != 2 || l[1].FG == nil {
+		t.Fatalf("second line spans = %+v", l)
+	}
+
+	// An act run that has only just started is still act's.
+	started := Parse(strings.NewReader("fetching\n[CI/build] 🚀  Start image=x\n[CI/build]   🐳  docker pull\n"))
+	if len(started.Jobs) != 1 || started.Jobs[0].ID != "build" || len(started.Preamble) != 1 {
+		t.Fatalf("a starting act run parsed as %+v", started)
+	}
+}

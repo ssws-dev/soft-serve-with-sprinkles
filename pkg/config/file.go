@@ -185,7 +185,8 @@ statuses:
   # Set both or neither. With more than one runner, list every base URL,
   # comma-separated. Write an entry as LINK=FETCH when this server has to
   # fetch run logs from another address than the one in the links.
-  # See ci.md, "Who can see a run".
+  # See ci.md, "Who can see a run". Any service that posts statuses and serves
+  # its logs the same way can be listed too: ci.md, "Logs from other services".
   #runner_url: "https://ci.example.com"
   #grant_secret: ""
 

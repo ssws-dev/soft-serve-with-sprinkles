@@ -606,6 +606,49 @@ Things to know:
 - `POST /trigger` and `POST /webhook` keep their own secrets and are not
   affected.
 
+#### Logs from other services (log sources)
+
+The log relay is not specific to sprinkle-runner. The forge decides whether it
+can fetch a status's log by one thing only: the status's `target_url` is at or
+below an address listed in `statuses.runner_url`. Which service posted the
+status, and under which context, does not matter. So anything that reports a
+commit status (a deploy service, a linter, another CI system) can have its log
+shown on the commit page, in the CI tab and by `repo status --log`, if it
+meets this contract:
+
+1. **Post a status** with `POST /api/v1/repos/{repo}/statuses/{sha}` and a
+   `target_url` under an address the operator lists in `statuses.runner_url`
+   (`LINK`, or `LINK=FETCH` when the forge reaches the service at another
+   address than readers do).
+2. **Serve the log**: `GET <target_url>?raw=1&grant=...` answers `200` with the
+   log as plain text. It may honour `Range: bytes=N-` (answer `206`) or ignore
+   it and send the whole log. ANSI colours are kept; a log in act's format is
+   grouped into jobs and steps, anything else is shown as plain lines.
+3. **Verify the grant.** The `grant` parameter is
+   `<expiry unix seconds>.<hex HMAC-SHA256>`, keyed with
+   `statuses.grant_secret`, over the text
+   `sprinkle-run-grant/v1\n<length of repo>\n<repo>\n<expiry>`. It names the
+   repository whose reader the forge is fetching for. Refuse (404) unless it is
+   genuine, unexpired, and for the repository the requested log belongs to.
+   `pkg/cigrant` is the reference; it is about twenty lines in any language.
+4. **Optionally list artifacts**: `GET <target_url>/artifacts` answers
+   `{"artifacts":[{"name":"...","size":123}]}` and `<target_url>/artifacts/<name>`
+   the file. A 404 means no artifacts.
+
+Step 3 is what keeps logs private, and it is the service's job, not the
+forge's. The forge checks that the caller may read the repository the status
+is on, but the link in a status is chosen by whoever posted it. A service that
+ignores the grant will hand any of its logs to anyone who can post a status on
+any repository and point it at that log. Leave the check out only for a
+service whose logs are already open to everyone who can reach the forge.
+
+Two more things to know before adding a source:
+
+- Every source for a forge shares the one grant secret, and sees the grants
+  the forge sends it. List only services you run.
+- The forge fetches only from the configured addresses, never from wherever a
+  status link points, and does not follow redirects.
+
 ---
 
 ## Branch protection — require green CI to push (verified)

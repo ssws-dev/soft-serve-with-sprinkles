@@ -174,6 +174,41 @@ describe('StatusList', () => {
     ).toBeTruthy()
   })
 
+  it('shows a log that is not act output as plain lines', async () => {
+    // A deploy service's log: nothing parses as a job, so it is all preamble.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) => {
+        const url = String(input)
+        if (url.includes('/artifacts')) return new Response('{}', { status: 404 })
+        if (url.includes('/log')) {
+          return new Response(
+            JSON.stringify({
+              context: 'sprinkle-runner',
+              state: 'success',
+              updatedAt: new Date().toISOString(),
+              truncated: false,
+              log: {
+                preamble: [[{ t: '[12:00:01] building release' }], [{ t: '[12:03:44] deployed' }]],
+                jobs: null,
+                epilogue: null,
+              },
+            }),
+            { status: 200 },
+          )
+        }
+        return new Response(JSON.stringify(statuses('success')), { status: 200 })
+      }),
+    )
+    renderList()
+    fireEvent.click(await screen.findByRole('button', { name: 'show log' }))
+    const line = await screen.findByText('[12:03:44] deployed')
+    // Readable, not dimmed like the setup lines before an act job.
+    expect(line.closest('.text-neutral-200')).not.toBeNull()
+    expect(line.closest('.text-neutral-500')).toBeNull()
+    expect(screen.queryByText('(empty log)')).toBeNull()
+  })
+
   it('says so when the runner no longer has the log', async () => {
     mockApi('failure', 502)
     renderList()

@@ -275,23 +275,50 @@ var (
 
 // Parse groups a run's log into jobs and steps. It never drops a line:
 // anything it can't classify lands in the nearest section's body.
+//
+// A log that is not act's output (a deploy script's, say) comes back with
+// every line in Preamble and no jobs. Such logs often start their lines with
+// a bracket too, "[12:00:01] building", which reads exactly like act's
+// "[workflow/job] ..." prefix, so a bracket alone does not make a job: the
+// log has to show one of act's own markers somewhere.
 func Parse(r io.Reader) *Run {
 	rl := &Run{}
 	jobs := map[string]*Job{}
+	// Until act shows itself the raw lines are kept, to fall back on.
+	var raw []string
+	isAct := false
 	br := bufio.NewReader(r)
 	for {
 		line, err := br.ReadString('\n')
 		if len(line) > 0 {
-			processLine(rl, jobs, strings.TrimRight(line, "\n"))
+			line = strings.TrimRight(line, "\n")
+			if processLine(rl, jobs, line) {
+				isAct, raw = true, nil
+			}
+			if !isAct {
+				raw = append(raw, line)
+			}
 		}
 		if err != nil {
 			break
 		}
 	}
+	if !isAct && len(rl.Jobs) > 0 {
+		plain := &Run{Preamble: make([]Line, 0, len(raw))}
+		for _, line := range raw {
+			plain.Preamble = append(plain.Preamble, ParseLine(strings.TrimRight(line, "\r")))
+		}
+		return plain
+	}
 	return rl
 }
 
-func processLine(rl *Run, jobs map[string]*Job, raw string) {
+// actMarkers open the lines act writes about a job's progress: starting its
+// container, running a step, and each verdict.
+var actMarkers = []string{"⭐", "✅", "❌", "🏁", "🚀", "🐳"}
+
+// processLine files one line and reports whether it was one of act's own.
+func processLine(rl *Run, jobs map[string]*Job, raw string) bool {
 	plain := strings.TrimRight(stripANSI(raw), "\r")
 	m := prefixRe.FindStringSubmatch(plain)
 	if m == nil {
@@ -301,7 +328,7 @@ func processLine(rl *Run, jobs map[string]*Job, raw string) {
 		} else {
 			rl.Epilogue = append(rl.Epilogue, line)
 		}
-		return
+		return false
 	}
 
 	label, remPlain := m[1], m[2]
@@ -320,6 +347,13 @@ func processLine(rl *Run, jobs map[string]*Job, raw string) {
 	}
 
 	t := strings.TrimSpace(remPlain)
+	marked := false
+	for _, m := range actMarkers {
+		if strings.HasPrefix(t, m) {
+			marked = true
+			break
+		}
+	}
 	switch {
 	case strings.HasPrefix(t, "⭐"):
 		name := strings.TrimSpace(strings.TrimPrefix(t, "⭐"))
@@ -357,6 +391,7 @@ func processLine(rl *Run, jobs map[string]*Job, raw string) {
 			j.Info = append(j.Info, line)
 		}
 	}
+	return marked
 }
 
 func trailingBracket(t string) string {

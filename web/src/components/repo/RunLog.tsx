@@ -207,7 +207,10 @@ export default function RunLog({
           {running ? '(no output yet)' : '(empty log)'}
         </div>
       )}
-      {log.preamble.length > 0 && <Lines lines={log.preamble} dim />}
+      {/* Before the first job, act's output is setup noise and is dimmed. A
+          log with no jobs at all comes from something other than act (a
+          deploy, a linter): then these lines are the whole log. */}
+      {log.preamble.length > 0 && <Lines lines={log.preamble} dim={log.jobs.length > 0} />}
       {log.jobs.map((job) => (
         <Job key={`${job.workflow}/${job.id}`} job={job} running={running} />
       ))}
