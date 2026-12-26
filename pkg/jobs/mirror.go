@@ -11,6 +11,7 @@ import (
 	"ssws.dev/soft/pkg/backend"
 	"ssws.dev/soft/pkg/config"
 	"ssws.dev/soft/pkg/db"
+	gitpkg "ssws.dev/soft/pkg/git"
 	"ssws.dev/soft/pkg/lfs"
 	"ssws.dev/soft/pkg/ssrf"
 	"ssws.dev/soft/pkg/store"
@@ -135,7 +136,9 @@ func (m mirrorPull) Func(ctx context.Context) func() {
 					}
 
 					for _, c := range cmds {
-						args := strings.Split(c, " ")
+						// Housekeeping after the fetch stays in the
+						// foreground, so nothing is left for PID 1.
+						args := append(append([]string{}, gitpkg.NoDetachArgs...), strings.Split(c, " ")...)
 						cmd := git.NewCommand(args...).WithContext(ctx).WithTimeout(-1)
 						cmd.AddEnvs(syncEnv...)
 

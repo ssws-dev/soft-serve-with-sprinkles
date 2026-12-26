@@ -21,9 +21,11 @@ EXPOSE 23233/tcp
 # Git
 EXPOSE 9418/tcp
 
-# Set the default command
-ENTRYPOINT [ "/usr/local/bin/soft", "serve" ]
+# Set the default command. tini is PID 1, not soft: it reaps whatever is
+# orphaned inside the container (git housekeeping, hook children), which a
+# server running as PID 1 would leave behind as zombies.
+ENTRYPOINT [ "/sbin/tini", "--", "/usr/local/bin/soft", "serve" ]
 
-RUN apk update && apk add --update git bash openssh && rm -rf /var/cache/apk/*
+RUN apk update && apk add --update git bash openssh tini && rm -rf /var/cache/apk/*
 
 COPY soft /usr/local/bin/soft

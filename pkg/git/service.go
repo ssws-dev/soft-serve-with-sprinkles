@@ -56,6 +56,18 @@ func (s Service) Handler(ctx context.Context, cmd ServiceCommand) error {
 // ServiceHandler is a git service command handler.
 type ServiceHandler func(ctx context.Context, cmd ServiceCommand) error
 
+// NoDetachArgs are git options that keep automatic housekeeping in the
+// foreground. After a push or a fetch, git starts `gc --auto` (or
+// `maintenance run --auto`) and by default lets it detach into the
+// background. The detached process outlives its parent and is handed to PID
+// 1 to be reaped; in a container PID 1 is this server, which only waits for
+// the children it started itself, so every one of them stayed behind as a
+// zombie until the host ran out of process IDs. Without detaching, the
+// housekeeping runs inside the command we wait for.
+//
+// They go before the git subcommand.
+var NoDetachArgs = []string{"-c", "gc.autoDetach=false", "-c", "maintenance.autoDetach=false"}
+
 // gitServiceHandler is the default service handler using the git binary.
 func gitServiceHandler(ctx context.Context, svc Service, scmd ServiceCommand) error {
 	cmd := exec.CommandContext(ctx, "git")
@@ -67,6 +79,8 @@ func gitServiceHandler(ctx context.Context, svc Service, scmd ServiceCommand) er
 		"-c", "receive.advertisePushOptions=true",
 		// Disable LFS filters
 		"-c", "filter.lfs.required=", "-c", "filter.lfs.smudge=", "-c", "filter.lfs.clean=",
+		// Keep automatic gc inside the command, see NoDetachArgs.
+		NoDetachArgs[0], NoDetachArgs[1], NoDetachArgs[2], NoDetachArgs[3],
 		svc.Name(),
 	}...)
 	if len(scmd.Args) > 0 {
