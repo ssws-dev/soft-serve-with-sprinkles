@@ -48,6 +48,8 @@ export const commitMetaSchema = z.object({
   when: z.string(),
   signature: signatureMetaSchema.nullish(),
   machineWritten: z.boolean().optional(),
+  // The Jujutsu change this commit is a version of, when it was made with jj.
+  changeId: z.string().optional(),
 })
 export type CommitMeta = z.infer<typeof commitMetaSchema>
 

@@ -171,6 +171,9 @@ repos and, later, write actions. No new auth system.
 - Repo view: README, file browser with syntax highlighting, commit log, branches/tags, clone-URL
   copy (SSH / HTTP).
 - Commit view with a real diff.
+- Jujutsu change IDs: a commit made with [jj](https://github.com/jj-vcs/jj) carries the ID of
+  its change in a `change-id` header, and the commit log and commit view show it next to the
+  commit ID (`changeId` in the log and commit API). It needs nothing installed on the server.
 - Later: blame, content search, and (optional) write actions.
 
 ---
