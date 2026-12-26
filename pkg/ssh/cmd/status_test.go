@@ -20,6 +20,7 @@ import (
 
 const (
 	testRunner      = "https://ci.example.test"
+	testFallback    = "http://fallback.example.test:8977"
 	testGrantSecret = "status-test-secret"
 )
 
@@ -51,7 +52,7 @@ func statusFixture(t *testing.T) (ctx, owner context.Context, shas map[string]st
 	t.Helper()
 	ctx, be := newAuthTestContext(t)
 	cfg := config.FromContext(ctx)
-	cfg.Statuses.RunnerURL = testRunner
+	cfg.Statuses.RunnerURL = testRunner + ", " + testFallback
 	cfg.Statuses.GrantSecret = testGrantSecret
 
 	owner = withUser(t, ctx, be, "owner", false)
@@ -71,6 +72,7 @@ func statusFixture(t *testing.T) (ctx, owner context.Context, shas map[string]st
 		st := store.FromContext(ctx)
 		for _, s := range [][3]string{
 			{"sprinkle-runner", "success", testRunner + "/runs/" + name + "/1"},
+			{"fallback", "success", testFallback + "/runs/" + name + "/2"},
 			{"elsewhere", "failure", "https://other.example.test/build/7"},
 		} {
 			if err := st.SetCommitStatus(ctx, db.FromContext(ctx), rr.ID(), sha, s[0], s[1], "said\tso\x1b[31m\nreally", s[2], ou.ID()); err != nil {
@@ -132,6 +134,19 @@ func TestStatusPrintsStatusesWithGrantedRunLinks(t *testing.T) {
 	u.RawQuery = ""
 	if u.String() != testRunner+"/runs/secret/1" {
 		t.Fatalf("runner link changed beyond the grant: %q", u.String())
+	}
+
+	// Every listed runner's links get one, the fallback's too.
+	fu, err := url.Parse(st["fallback"][3])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := cigrant.Verify(testGrantSecret, "secret", fu.Query().Get(cigrant.Param), time.Now()); !ok {
+		t.Fatalf("fallback runner link has no valid grant: %q", fu.String())
+	}
+	fu.RawQuery = ""
+	if fu.String() != testFallback+"/runs/secret/2" {
+		t.Fatalf("fallback link changed beyond the grant: %q", fu.String())
 	}
 
 	// A repository anyone can read needs no grant, so none is minted.

@@ -182,7 +182,8 @@ statuses:
   mirror_ci_notes: {{ .Statuses.MirrorCINotes }}
   # Show a private repository's CI runs to the people who may read it: the
   # runner's base URL and the secret it was started with (-grant-secret).
-  # Set both or neither. See ci.md, "Who can see a run".
+  # Set both or neither. With more than one runner, list every base URL,
+  # comma-separated. See ci.md, "Who can see a run".
   #runner_url: "https://ci.example.com"
   #grant_secret: ""
 

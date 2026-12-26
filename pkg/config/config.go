@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 
 	"github.com/caarlos0/env/v11"
 	"golang.org/x/crypto/ssh"
@@ -194,11 +195,22 @@ type StatusesConfig struct {
 	// lets the runner show a private repository's runs to the people who
 	// may read the repository: status links under this URL get a
 	// short-lived grant attached when they are handed to such a caller.
+	//
+	// An instance with more than one runner (a fallback, say) lists every
+	// runner's URL here, separated by commas or spaces. They all share
+	// GrantSecret.
 	RunnerURL string `env:"RUNNER_URL" yaml:"runner_url"`
 
 	// GrantSecret is the secret shared with the runner (its -grant-secret)
 	// that run grants are signed with. Empty switches grants off.
 	GrantSecret string `env:"GRANT_SECRET" yaml:"grant_secret"`
+}
+
+// RunnerURLs returns the runner base URLs listed in RunnerURL.
+func (c StatusesConfig) RunnerURLs() []string {
+	return strings.FieldsFunc(c.RunnerURL, func(r rune) bool {
+		return r == ',' || unicode.IsSpace(r)
+	})
 }
 
 // SkinPalette is one color mode (light or dark) of a skin. Every value is a
@@ -650,13 +662,15 @@ func (c *Config) Validate() error {
 		c.DataPath = dp
 	}
 
-	c.Statuses.RunnerURL = strings.TrimSuffix(c.Statuses.RunnerURL, "/")
-	if c.Statuses.RunnerURL != "" {
-		u, err := url.Parse(c.Statuses.RunnerURL)
+	runners := c.Statuses.RunnerURLs()
+	for i, r := range runners {
+		u, err := url.Parse(r)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("statuses.runner_url must be an http(s) URL: %q", c.Statuses.RunnerURL)
+			return fmt.Errorf("statuses.runner_url must be an http(s) URL: %q", r)
 		}
+		runners[i] = strings.TrimSuffix(r, "/")
 	}
+	c.Statuses.RunnerURL = strings.Join(runners, ", ")
 	if (c.Statuses.RunnerURL == "") != (c.Statuses.GrantSecret == "") {
 		return fmt.Errorf("statuses.runner_url and statuses.grant_secret must be set together")
 	}

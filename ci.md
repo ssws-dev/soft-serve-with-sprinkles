@@ -498,6 +498,14 @@ statuses:
 runner: a status can carry any `target_url`, and a grant should not travel to
 wherever one happens to point.
 
+With more than one runner for a forge (a fallback on another machine, say),
+give every runner the same secret and list each one's `-public-url`:
+
+```yaml
+statuses:
+  runner_url: "https://ci.example.com, http://fallback.internal:8977"
+```
+
 Things to know:
 
 - **Scripts** get the same links from `GET /api/v1/repos/{repo}/statuses`.

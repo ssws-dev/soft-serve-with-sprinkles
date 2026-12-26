@@ -306,6 +306,10 @@ func TestValidateRunnerURLAndGrantSecret(t *testing.T) {
 		"not http":         {"ftp://ci.example.com", "s3cret", false},
 		"no host":          {"https://", "s3cret", false},
 		"not a url at all": {"ci.example.com", "s3cret", false},
+		"two runners":      {"https://ci.example.com/, http://fallback.example.com:8977/", "s3cret", true},
+		"two, spaces only": {"https://ci.example.com  http://fallback.example.com:8977", "s3cret", true},
+		"one of two bad":   {"https://ci.example.com, fallback.example.com", "s3cret", false},
+		"only separators":  {" , ", "s3cret", false},
 	} {
 		cfg := DefaultConfig()
 		cfg.DataPath = t.TempDir()
@@ -314,8 +318,13 @@ func TestValidateRunnerURLAndGrantSecret(t *testing.T) {
 		if (err == nil) != c.ok {
 			t.Errorf("%s: Validate() = %v", name, err)
 		}
-		if c.ok && strings.HasSuffix(cfg.Statuses.RunnerURL, "/") {
-			t.Errorf("%s: trailing slash kept: %q", name, cfg.Statuses.RunnerURL)
+		for _, r := range cfg.Statuses.RunnerURLs() {
+			if c.ok && strings.HasSuffix(r, "/") {
+				t.Errorf("%s: trailing slash kept: %q", name, r)
+			}
+		}
+		if n := len(cfg.Statuses.RunnerURLs()); c.ok && strings.HasPrefix(name, "two") && n != 2 {
+			t.Errorf("%s: %d runner URLs, want 2", name, n)
 		}
 	}
 }
