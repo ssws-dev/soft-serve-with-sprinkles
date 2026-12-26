@@ -58,6 +58,7 @@ func APIController(_ context.Context, r *mux.Router) {
 	s.HandleFunc("/repos/{repo:.*}/issues/{id:[0-9a-f]+}", apiIssue).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/issues", apiIssues).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/statuses/{sha:[0-9a-fA-F]+}", apiPostStatus).Methods(http.MethodPost)
+	s.HandleFunc("/repos/{repo:.*}/statuses/{sha:[0-9a-fA-F]+}/log", apiGetStatusLog).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/statuses", apiGetStatuses).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/releases/{tag}/assets/{name}", apiUploadAsset).Methods(http.MethodPut)
 	s.HandleFunc("/repos/{repo:.*}/releases/{tag}/assets/{name}", apiDownloadAsset).Methods(http.MethodGet)
@@ -890,6 +891,64 @@ func apiGetStatuses(w http.ResponseWriter, r *http.Request) {
 		"overall":  models.OverallCommitState(statuses),
 		"statuses": out,
 	})
+}
+
+// apiGetStatusLog relays the log of the CI run behind one of a commit's
+// statuses, as plain text. The server fetches it from the runner, so the
+// caller needs nothing but read access here and never talks to the runner.
+//
+// ?context= names the status when several have a log. ?offset= skips that
+// many bytes, for polling a run in flight: X-Status-State is the status's
+// state as of this response, and a client keeps asking, from the number of
+// bytes it has, until that is no longer "pending".
+func apiGetStatusLog(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	q := r.URL.Query()
+	var offset int64
+	if v := q.Get("offset"); v != "" {
+		n, err := strconv.ParseInt(v, 10, 64)
+		if err != nil || n < 0 {
+			apiError(w, http.StatusBadRequest, "offset must be a non-negative number")
+			return
+		}
+		offset = n
+	}
+	be := backend.FromContext(ctx)
+	st, err := be.RunStatus(ctx, rp.ID(), strings.ToLower(mux.Vars(r)["sha"]), q.Get("context"))
+	switch {
+	case errors.Is(err, backend.ErrNoRunLog):
+		apiError(w, http.StatusNotFound, "no run log for this commit")
+		return
+	case errors.Is(err, backend.ErrAmbiguousRunLog):
+		apiError(w, http.StatusBadRequest, "several statuses have a run log; pass context")
+		return
+	case err != nil:
+		log.Error("api: failed to read statuses", "repo", rp.Name(), "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to read statuses")
+		return
+	}
+	body, err := be.RunLog(ctx, rp.Name(), st.TargetURL, offset)
+	if err != nil {
+		if errors.Is(err, backend.ErrNoRunLog) {
+			apiError(w, http.StatusNotFound, "no run log for this commit")
+			return
+		}
+		apiError(w, http.StatusBadGateway, "the runner did not return the log")
+		return
+	}
+	defer body.Close() //nolint:errcheck
+	// A log is whatever a workflow printed: plain text, never sniffed.
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("X-Status-State", st.State)
+	w.Header().Set("X-Status-Context", st.Context)
+	w.WriteHeader(http.StatusOK)
+	io.Copy(w, body) //nolint:errcheck,gosec
 }
 
 // apiPostStatus upserts a commit status — the API's one write endpoint.

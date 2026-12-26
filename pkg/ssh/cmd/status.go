@@ -1,8 +1,11 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
+	"io"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/spf13/cobra"
@@ -10,12 +13,18 @@ import (
 	"ssws.dev/soft/pkg/backend"
 	"ssws.dev/soft/pkg/db"
 	"ssws.dev/soft/pkg/db/models"
+	"ssws.dev/soft/pkg/proto"
 	"ssws.dev/soft/pkg/store"
 )
 
 // statusCommand prints a commit's statuses: what CI and other checks
 // reported for it, with the link each one left.
 func statusCommand() *cobra.Command {
+	var (
+		showLog       bool
+		follow        bool
+		statusContext string
+	)
 	cmd := &cobra.Command{
 		Use:   "status REPOSITORY [REVISION]",
 		Short: "Show the commit statuses (CI results) of a revision",
@@ -26,7 +35,12 @@ one status, tab-separated: state, context, description, link.
 
 Links to the CI runner's pages for a repository that not everyone can read
 are signed for you and stop working after an hour; run the command again
-for a fresh one.`,
+for a fresh one.
+
+With --log the command prints the CI run's log instead, which this server
+fetches from the runner for you. --follow keeps printing while the run is
+in flight and stops when it finishes. --context picks the status when more
+than one has a log.`,
 		Args:              cobra.RangeArgs(1, 2),
 		PersistentPreRunE: requireRepo(access.ReadOnlyAccess),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -55,6 +69,10 @@ for a fresh one.`,
 				return err
 			}
 
+			if showLog || follow {
+				return printRunLog(cmd, rr, sha, statusContext, follow)
+			}
+
 			overall := models.OverallCommitState(statuses)
 			if overall == "" {
 				overall = "no statuses"
@@ -69,7 +87,60 @@ for a fresh one.`,
 		},
 	}
 
+	cmd.Flags().BoolVarP(&showLog, "log", "l", false, "print the CI run's log")
+	cmd.Flags().BoolVarP(&follow, "follow", "f", false, "print the log and keep following it until the run finishes")
+	cmd.Flags().StringVar(&statusContext, "context", "", "which status's log, when several have one")
+
 	return cmd
+}
+
+// followEvery is how often a followed log is asked for more; followFor
+// bounds how long one command keeps asking.
+var (
+	followEvery = 2 * time.Second
+	followFor   = 2 * time.Hour
+)
+
+// printRunLog prints the log of the run behind one of a commit's statuses,
+// following it while the status is pending when follow is set.
+func printRunLog(cmd *cobra.Command, rr proto.Repository, sha, statusContext string, follow bool) error {
+	ctx := cmd.Context()
+	be := backend.FromContext(ctx)
+	out := &termSafe{w: cmd.OutOrStdout()}
+	deadline := time.Now().Add(followFor)
+	var offset int64
+	for {
+		// State first, log second: a run that finishes in between still
+		// has its last lines printed by this pass.
+		st, err := be.RunStatus(ctx, rr.ID(), sha, statusContext)
+		if err != nil {
+			return err
+		}
+		pending := follow && st.State == "pending" && time.Now().Before(deadline)
+
+		body, err := be.RunLog(ctx, rr.Name(), st.TargetURL, offset)
+		switch {
+		case err == nil:
+			n, cerr := io.Copy(out, body)
+			body.Close() //nolint:errcheck,gosec
+			offset += n
+			if cerr != nil {
+				return cerr
+			}
+		case pending && errors.Is(err, backend.ErrRunLogUnavailable):
+			// A run that has only just been queued has no log yet.
+		default:
+			return err
+		}
+		if !pending {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(followEvery):
+		}
+	}
 }
 
 // oneLine makes a status's free text safe to print as one field of one

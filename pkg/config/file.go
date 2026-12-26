@@ -183,7 +183,9 @@ statuses:
   # Show a private repository's CI runs to the people who may read it: the
   # runner's base URL and the secret it was started with (-grant-secret).
   # Set both or neither. With more than one runner, list every base URL,
-  # comma-separated. See ci.md, "Who can see a run".
+  # comma-separated. Write an entry as LINK=FETCH when this server has to
+  # fetch run logs from another address than the one in the links.
+  # See ci.md, "Who can see a run".
   #runner_url: "https://ci.example.com"
   #grant_secret: ""
 

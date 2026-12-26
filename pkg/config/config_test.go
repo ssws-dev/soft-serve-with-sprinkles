@@ -299,17 +299,21 @@ func TestValidateRunnerURLAndGrantSecret(t *testing.T) {
 		url, secret string
 		ok          bool
 	}{
-		"neither":          {"", "", true},
-		"both":             {"https://ci.example.com/", "s3cret", true},
-		"url only":         {"https://ci.example.com", "", false},
-		"secret only":      {"", "s3cret", false},
-		"not http":         {"ftp://ci.example.com", "s3cret", false},
-		"no host":          {"https://", "s3cret", false},
-		"not a url at all": {"ci.example.com", "s3cret", false},
-		"two runners":      {"https://ci.example.com/, http://fallback.example.com:8977/", "s3cret", true},
-		"two, spaces only": {"https://ci.example.com  http://fallback.example.com:8977", "s3cret", true},
-		"one of two bad":   {"https://ci.example.com, fallback.example.com", "s3cret", false},
-		"only separators":  {" , ", "s3cret", false},
+		"neither":                    {"", "", true},
+		"both":                       {"https://ci.example.com/", "s3cret", true},
+		"url only":                   {"https://ci.example.com", "", false},
+		"secret only":                {"", "s3cret", false},
+		"not http":                   {"ftp://ci.example.com", "s3cret", false},
+		"no host":                    {"https://", "s3cret", false},
+		"not a url at all":           {"ci.example.com", "s3cret", false},
+		"two runners":                {"https://ci.example.com/, http://fallback.example.com:8977/", "s3cret", true},
+		"two, spaces only":           {"https://ci.example.com  http://fallback.example.com:8977", "s3cret", true},
+		"one of two bad":             {"https://ci.example.com, fallback.example.com", "s3cret", false},
+		"only separators":            {" , ", "s3cret", false},
+		"two, one fetched elsewhere": {"https://ci.example.com/=http://10.0.0.5:8977/, http://fb.example.com:8977", "s3cret", true},
+		"bad fetch address":          {"https://ci.example.com=10.0.0.5:8977", "s3cret", false},
+		"credentials in the url":     {"https://u:p@ci.example.com", "s3cret", false},
+		"query in the url":           {"https://ci.example.com/?x=1", "s3cret", false},
 	} {
 		cfg := DefaultConfig()
 		cfg.DataPath = t.TempDir()

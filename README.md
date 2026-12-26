@@ -743,6 +743,13 @@ ssh -p 23231 localhost repo status soft-serve v0.50.0
 For a private repository the link to the CI runner's page is signed for you
 and works for an hour. See [ci.md](ci.md), "Who can see a run".
 
+Add `--log` to print the CI run's log right in the terminal, or `--follow` to
+keep printing until the run finishes:
+
+```sh
+ssh -p 23231 localhost repo status soft-serve --follow
+```
+
 ### Repository Tree
 
 To print a file tree for the project, just use the `repo tree` command along with

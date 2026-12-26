@@ -1,0 +1,142 @@
+package web
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"ssws.dev/soft/pkg/cigrant"
+	"ssws.dev/soft/pkg/config"
+	"ssws.dev/soft/pkg/db"
+	"ssws.dev/soft/pkg/store"
+)
+
+// statusLog asks the API for a commit's run log.
+func (f *sameAnswerFixture) statusLog(t *testing.T, caller, repo, query string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequestWithContext(context.Background(), http.MethodGet,
+		"/api/v1/repos/"+repo+"/statuses/"+grantSHA+"/log"+query, nil)
+	if auth := f.callers[caller](repo); auth != "" {
+		req.Header.Set("Authorization", auth)
+	}
+	w := httptest.NewRecorder()
+	f.handler.ServeHTTP(w, req)
+	return w
+}
+
+// The log endpoint hands a run's log to a caller who may read the
+// repository, fetching it from the runner with a grant of its own, and
+// never asks the runner on behalf of anyone else.
+func TestStatusLogEndpoint(t *testing.T) {
+	const fullLog = "line one\nline two\n<script>alert(1)</script>\n"
+	var asked []string
+	runner := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		asked = append(asked, r.URL.Path)
+		repo := strings.ReplaceAll(strings.Split(strings.TrimPrefix(r.URL.Path, "/runs/"), "/")[0], "__", "/")
+		if _, ok := cigrant.Verify("shared", repo, r.URL.Query().Get(cigrant.Param), time.Now()); !ok ||
+			r.URL.Query().Get("raw") == "" || strings.HasSuffix(r.URL.Path, "/gone") {
+			http.NotFound(w, r)
+			return
+		}
+		// Like http.ServeFile, honour a range.
+		var from int
+		if _, err := fmt.Sscanf(r.Header.Get("Range"), "bytes=%d-", &from); err == nil {
+			if from >= len(fullLog) {
+				w.WriteHeader(http.StatusRequestedRangeNotSatisfiable)
+				return
+			}
+			w.WriteHeader(http.StatusPartialContent)
+		}
+		fmt.Fprint(w, fullLog[from:]) //nolint:errcheck
+	}))
+	defer runner.Close()
+
+	f := newSameAnswerFixture(t)
+	cfg := config.FromContext(f.ctx)
+	cfg.Statuses.RunnerURL = "https://ci.test=" + runner.URL
+	cfg.Statuses.GrantSecret = "shared"
+	owner, err := f.be.User(f.ctx, "owner")
+	if err != nil {
+		t.Fatal(err)
+	}
+	set := func(repo, statusContext, state, link string) {
+		t.Helper()
+		rp, err := f.be.Repository(f.ctx, repo)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := store.FromContext(f.ctx).SetCommitStatus(f.ctx, db.FromContext(f.ctx),
+			rp.ID(), grantSHA, statusContext, state, "", link, owner.ID()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	set(hiddenName, "ci", "pending", "https://ci.test/runs/team__secret/1")
+	set(hiddenName, "elsewhere", "success", "https://elsewhere.test/builds/7")
+
+	// The owner gets the log, as plain text that a browser will not run.
+	w := f.statusLog(t, "owner-token", hiddenName, "")
+	if w.Code != http.StatusOK || w.Body.String() != fullLog {
+		t.Fatalf("owner: %d %q", w.Code, w.Body.String())
+	}
+	if ct := w.Header().Get("Content-Type"); !strings.HasPrefix(ct, "text/plain") ||
+		w.Header().Get("X-Content-Type-Options") != "nosniff" {
+		t.Fatalf("log served as %q, nosniff %q", ct, w.Header().Get("X-Content-Type-Options"))
+	}
+	if got := w.Header().Get("X-Status-State"); got != "pending" {
+		t.Fatalf("X-Status-State = %q", got)
+	}
+
+	// Polling: from an offset, then nothing new, then the run finishes.
+	if w := f.statusLog(t, "owner-token", hiddenName, "?offset=9"); w.Code != http.StatusOK || w.Body.String() != fullLog[9:] {
+		t.Fatalf("offset 9: %d %q", w.Code, w.Body.String())
+	}
+	set(hiddenName, "ci", "success", "https://ci.test/runs/team__secret/1")
+	w = f.statusLog(t, "owner-token", hiddenName, fmt.Sprintf("?offset=%d", len(fullLog)))
+	if w.Code != http.StatusOK || w.Body.Len() != 0 || w.Header().Get("X-Status-State") != "success" {
+		t.Fatalf("at the end: %d %q state %q", w.Code, w.Body.String(), w.Header().Get("X-Status-State"))
+	}
+	for _, bad := range []string{"?offset=-1", "?offset=x"} {
+		if w := f.statusLog(t, "owner-token", hiddenName, bad); w.Code != http.StatusBadRequest {
+			t.Fatalf("%s: %d", bad, w.Code)
+		}
+	}
+
+	// Statuses with no log here, and a run the runner no longer has.
+	for _, q := range []string{"?context=elsewhere", "?context=nope"} {
+		if w := f.statusLog(t, "owner-token", hiddenName, q); w.Code != http.StatusNotFound {
+			t.Fatalf("%s: %d %s", q, w.Code, w.Body.String())
+		}
+	}
+	set(hiddenName, "second", "success", "https://ci.test/runs/team__secret/gone")
+	if w := f.statusLog(t, "owner-token", hiddenName, ""); w.Code != http.StatusBadRequest {
+		t.Fatalf("two logs, no context: %d", w.Code)
+	}
+	if w := f.statusLog(t, "owner-token", hiddenName, "?context=second"); w.Code != http.StatusBadGateway {
+		t.Fatalf("pruned run: %d", w.Code)
+	}
+	if w := f.statusLog(t, "owner-token", hiddenName, "?context=ci"); w.Code != http.StatusOK {
+		t.Fatalf("named context: %d", w.Code)
+	}
+
+	// Nobody else gets a byte of it, and the runner is never asked for them.
+	asked = nil
+	for _, caller := range []string{"anonymous", "stranger-token", "bad-token"} {
+		w := f.statusLog(t, caller, hiddenName, "?context=ci")
+		if w.Code != http.StatusNotFound || strings.Contains(w.Body.String(), "line one") {
+			t.Fatalf("%s: %d %q", caller, w.Code, w.Body.String())
+		}
+	}
+	if len(asked) != 0 {
+		t.Fatalf("the runner was asked for callers without access: %v", asked)
+	}
+
+	// With grants off there is no log to relay.
+	cfg.Statuses.RunnerURL, cfg.Statuses.GrantSecret = "", ""
+	if w := f.statusLog(t, "owner-token", hiddenName, "?context=ci"); w.Code != http.StatusNotFound {
+		t.Fatalf("grants off: %d", w.Code)
+	}
+}

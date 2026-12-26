@@ -199,6 +199,12 @@ type StatusesConfig struct {
 	// An instance with more than one runner (a fallback, say) lists every
 	// runner's URL here, separated by commas or spaces. They all share
 	// GrantSecret.
+	//
+	// The forge also reads run logs from the runner itself, to show them in
+	// its own pages and over SSH. When it cannot reach a runner at the
+	// address its links use, write the entry as LINK=FETCH: the address in
+	// the links, then the one the forge should fetch from, for example
+	// "https://ci.example.com=http://10.0.0.5:8977".
 	RunnerURL string `env:"RUNNER_URL" yaml:"runner_url"`
 
 	// GrantSecret is the secret shared with the runner (its -grant-secret)
@@ -206,11 +212,35 @@ type StatusesConfig struct {
 	GrantSecret string `env:"GRANT_SECRET" yaml:"grant_secret"`
 }
 
-// RunnerURLs returns the runner base URLs listed in RunnerURL.
-func (c StatusesConfig) RunnerURLs() []string {
-	return strings.FieldsFunc(c.RunnerURL, func(r rune) bool {
+// RunnerEndpoint is one CI runner: the base URL its status links use, and
+// the base URL the forge fetches run logs from (the same unless configured).
+type RunnerEndpoint struct {
+	Link  string
+	Fetch string
+}
+
+// Runners returns the runners listed in RunnerURL.
+func (c StatusesConfig) Runners() []RunnerEndpoint {
+	var out []RunnerEndpoint
+	for _, f := range strings.FieldsFunc(c.RunnerURL, func(r rune) bool {
 		return r == ',' || unicode.IsSpace(r)
-	})
+	}) {
+		link, fetch, ok := strings.Cut(f, "=")
+		if !ok {
+			fetch = link
+		}
+		out = append(out, RunnerEndpoint{Link: link, Fetch: fetch})
+	}
+	return out
+}
+
+// RunnerURLs returns the base URLs that the runners' status links use.
+func (c StatusesConfig) RunnerURLs() []string {
+	var out []string
+	for _, r := range c.Runners() {
+		out = append(out, r.Link)
+	}
+	return out
 }
 
 // SkinPalette is one color mode (light or dark) of a skin. Every value is a
@@ -662,15 +692,24 @@ func (c *Config) Validate() error {
 		c.DataPath = dp
 	}
 
-	runners := c.Statuses.RunnerURLs()
-	for i, r := range runners {
-		u, err := url.Parse(r)
-		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
-			return fmt.Errorf("statuses.runner_url must be an http(s) URL: %q", r)
+	runners := c.Statuses.Runners()
+	entries := make([]string, 0, len(runners))
+	for _, r := range runners {
+		for _, raw := range []string{r.Link, r.Fetch} {
+			u, err := url.Parse(raw)
+			if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+				u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+				return fmt.Errorf("statuses.runner_url must be an http(s) URL: %q", raw)
+			}
 		}
-		runners[i] = strings.TrimSuffix(r, "/")
+		link, fetch := strings.TrimSuffix(r.Link, "/"), strings.TrimSuffix(r.Fetch, "/")
+		if link == fetch {
+			entries = append(entries, link)
+		} else {
+			entries = append(entries, link+"="+fetch)
+		}
 	}
-	c.Statuses.RunnerURL = strings.Join(runners, ", ")
+	c.Statuses.RunnerURL = strings.Join(entries, ", ")
 	if (c.Statuses.RunnerURL == "") != (c.Statuses.GrantSecret == "") {
 		return fmt.Errorf("statuses.runner_url and statuses.grant_secret must be set together")
 	}

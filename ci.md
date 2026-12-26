@@ -506,6 +506,42 @@ statuses:
   runner_url: "https://ci.example.com, http://fallback.internal:8977"
 ```
 
+#### Reading a log without going to the runner
+
+The forge can fetch a run's log itself and hand it to anyone who may read the
+repository. Nothing but the forge has to reach the runner, and no grant ever
+leaves the server.
+
+```bash
+# over SSH: the log of HEAD's run, or of any revision
+ssh -p 23231 git.example.com repo status myrepo --log
+ssh -p 23231 git.example.com repo status myrepo main --follow   # until the run finishes
+
+# over HTTP, with a token that can read the repository
+curl -H "Authorization: token $TOKEN" \
+  "https://git.example.com/api/v1/repos/myrepo/statuses/$SHA/log"
+```
+
+- `--context NAME` (`?context=NAME`) picks the status when more than one of a
+  commit's statuses has a log.
+- `?offset=N` skips the first N bytes, and the `X-Status-State` header carries
+  the status's state. To follow a run, keep asking from the number of bytes you
+  have until the state is no longer `pending`.
+- Over SSH the log is printed with colours kept and every other terminal
+  control sequence removed. A workflow decides what its log says; it should not
+  get to drive your terminal.
+- The forge fetches only from the runners in `runner_url`, whatever a status's
+  link says, and does not follow redirects.
+
+If the forge cannot reach a runner at the address its links use (the links go
+through a reverse proxy the forge's network cannot see, say), give the address
+to fetch from after an `=`:
+
+```yaml
+statuses:
+  runner_url: "https://ci.example.com=http://10.0.0.5:8977"
+```
+
 Things to know:
 
 - **Scripts** get the same links from `GET /api/v1/repos/{repo}/statuses`.
