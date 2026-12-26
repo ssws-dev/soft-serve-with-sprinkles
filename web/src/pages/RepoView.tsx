@@ -1,6 +1,6 @@
 import { Link, useParams, useSearchParams } from 'react-router-dom'
 import Layout from '../components/Layout'
-import { useEpics, useRefs, useRepo } from '../lib/queries'
+import { useChecks, useEpics, useRefs, useRepo } from '../lib/queries'
 import { CopyButton, cx, ErrorState, Spinner } from '../components/ui'
 import RefSelect from '../components/repo/RefSelect'
 import FileBrowser from '../components/repo/FileBrowser'
@@ -11,6 +11,7 @@ import IssuesList from '../components/repo/IssuesList'
 import IssueThread from '../components/repo/IssueThread'
 import ReleasesList from '../components/repo/ReleasesList'
 import CompareView from '../components/repo/CompareView'
+import ChecksList from '../components/repo/ChecksList'
 import WikiView from '../components/repo/WikiView'
 import PipelineEpics from '../components/repo/PipelineEpics'
 import EpicTimeline from '../components/repo/EpicTimeline'
@@ -41,6 +42,10 @@ export default function RepoView() {
   const hasPipeline = (epicsQuery.data?.epics ?? []).length > 0
   const onPipelineTab = sp.get('tab') === 'pipeline'
   const epicSlug = sp.get('epic') ?? ''
+  // The CI tab appears once a repository has had a check reported.
+  const checksQuery = useChecks(repo, 1)
+  const onCiTab = sp.get('tab') === 'ci'
+  const hasChecks = (checksQuery.data?.checks ?? []).length > 0 || onCiTab
 
   const navigate = (updates: Record<string, string | null>) => {
     const next = new URLSearchParams(sp)
@@ -117,6 +122,7 @@ export default function RepoView() {
                   !onReleasesTab &&
                   !onWikiTab &&
                   !onCompareTab &&
+                  !onCiTab &&
                   !onPipelineTab,
               )}
             >
@@ -149,6 +155,24 @@ export default function RepoView() {
             >
               Releases
             </button>
+            {hasChecks && (
+              <button
+                type="button"
+                onClick={() =>
+                  navigate({
+                    tab: 'ci',
+                    sha: null,
+                    blob: null,
+                    path: null,
+                    issue: null,
+                    epic: null,
+                  })
+                }
+                className={tabClass(onCiTab)}
+              >
+                CI
+              </button>
+            )}
             {hasWiki && (
               <button
                 type="button"
@@ -219,6 +243,8 @@ export default function RepoView() {
             />
           ) : onPipelineTab ? (
             <PipelineEpics repo={repo} onOpen={(slug) => navigate({ epic: slug })} />
+          ) : onCiTab ? (
+            <ChecksList repo={repo} onOpenCommit={(sha) => navigate({ tab: 'commits', sha })} />
           ) : onCompareTab ? (
             <CompareView
               repo={repo}

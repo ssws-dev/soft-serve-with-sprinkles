@@ -123,6 +123,17 @@ func TestLinesAsJSON(t *testing.T) {
 	}
 }
 
+// act pads job names to a common width; the padding is not part of the name.
+func TestJobNamesAreTrimmed(t *testing.T) {
+	run := Parse(strings.NewReader("[CI/tidy       ] ⭐ Run one\n[CI/tidy       ]   | x\n[CI/cross-build] ⭐ Run one\n"))
+	if len(run.Jobs) != 2 || run.Jobs[0].ID != "tidy" || run.Jobs[1].ID != "cross-build" {
+		t.Fatalf("jobs = %+v", run.Jobs)
+	}
+	if len(run.Jobs[0].Steps) != 1 || run.Jobs[0].Steps[0].Body[0].Text() != "x" {
+		t.Fatalf("padded prefix not stripped from output: %+v", run.Jobs[0].Steps)
+	}
+}
+
 func TestDisplayStatus(t *testing.T) {
 	open := Parse(strings.NewReader("[CI/a] ⭐ Run one\n[CI/a]   ✅  Success - one\n[CI/a] ⭐ Run two\n[CI/a]   | working\n"))
 	if got := open.Jobs[0].DisplayStatus(); got != "" {

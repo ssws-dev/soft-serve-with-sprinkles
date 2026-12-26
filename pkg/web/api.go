@@ -61,6 +61,7 @@ func APIController(_ context.Context, r *mux.Router) {
 	s.HandleFunc("/repos/{repo:.*}/statuses/{sha:[0-9a-fA-F]+}", apiPostStatus).Methods(http.MethodPost)
 	s.HandleFunc("/repos/{repo:.*}/statuses/{sha:[0-9a-fA-F]+}/log", apiGetStatusLog).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/statuses", apiGetStatuses).Methods(http.MethodGet)
+	s.HandleFunc("/repos/{repo:.*}/checks", apiGetChecks).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/releases/{tag}/assets/{name}", apiUploadAsset).Methods(http.MethodPut)
 	s.HandleFunc("/repos/{repo:.*}/releases/{tag}/assets/{name}", apiDownloadAsset).Methods(http.MethodGet)
 	s.HandleFunc("/repos/{repo:.*}/releases", apiReleases).Methods(http.MethodGet)
@@ -910,6 +911,80 @@ func apiGetStatuses(w http.ResponseWriter, r *http.Request) {
 // many bytes, for polling a run in flight: X-Status-State is the status's
 // state as of this response, and a client keeps asking, from the number of
 // bytes it has, until that is no longer "pending".
+// checkMeta is one status in a repository's history of checks: the status
+// itself plus enough of its commit to say what was checked.
+type checkMeta struct {
+	commitStatusMeta
+	SHA      string `json:"sha"`
+	ShortSHA string `json:"shortSha"`
+	// Summary is the commit's subject line; empty when the commit is no
+	// longer in the repository.
+	Summary string `json:"summary"`
+}
+
+// apiGetChecks lists a repository's statuses across all of its commits,
+// most recently reported first: the history behind the web UI's CI tab.
+// It comes from the statuses this server stores, so it needs no runner.
+func apiGetChecks(w http.ResponseWriter, r *http.Request) {
+	rp, ok := repoFromRequest(w, r)
+	if !ok {
+		return
+	}
+	ctx := r.Context()
+	page, perPage := pageParams(r)
+	// One more than a page, to know whether there is another.
+	statuses, err := store.FromContext(ctx).ListCommitStatuses(ctx, db.FromContext(ctx),
+		rp.ID(), perPage+1, (page-1)*perPage)
+	if err != nil {
+		log.Error("api: failed to list statuses", "repo", rp.Name(), "err", err)
+		apiError(w, http.StatusInternalServerError, "failed to read statuses")
+		return
+	}
+	hasMore := len(statuses) > perPage
+	if hasMore {
+		statuses = statuses[:perPage]
+	}
+	be := backend.FromContext(ctx)
+	link := runLinker(r, rp.Name())
+	// Subjects are a nicety: a repository that will not open still lists
+	// its checks.
+	gr, _ := rp.Open()
+	subjects := map[string]string{}
+	out := make([]checkMeta, 0, len(statuses))
+	for _, s := range statuses {
+		summary, seen := subjects[s.SHA]
+		if !seen && gr != nil {
+			if c, err := gr.CatFileCommit(s.SHA); err == nil {
+				summary = c.Summary()
+			}
+			subjects[s.SHA] = summary
+		}
+		short := s.SHA
+		if len(short) > 7 {
+			short = short[:7]
+		}
+		out = append(out, checkMeta{
+			commitStatusMeta: commitStatusMeta{
+				Context:     s.Context,
+				State:       s.State,
+				Description: s.Description,
+				TargetURL:   link(s.TargetURL),
+				HasLog:      be.HasRunLog(ctx, s.TargetURL),
+				CreatedAt:   s.CreatedAt,
+				UpdatedAt:   s.UpdatedAt,
+			},
+			SHA:      s.SHA,
+			ShortSHA: short,
+			Summary:  summary,
+		})
+	}
+	apiJSON(w, http.StatusOK, map[string]any{
+		"checks":  out,
+		"page":    page,
+		"hasMore": hasMore,
+	})
+}
+
 // maxStepsLogBytes bounds the log read for the grouped view; a longer log
 // is cut there and marked truncated. The plain view has no such cut.
 const maxStepsLogBytes = 8 << 20

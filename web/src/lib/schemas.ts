@@ -255,6 +255,20 @@ export const commitStatusSchema = z.object({
 })
 export type CommitStatus = z.infer<typeof commitStatusSchema>
 
+// A repository's history of checks: every commit's statuses, newest first.
+export const checkSchema = commitStatusSchema.extend({
+  sha: z.string(),
+  shortSha: z.string(),
+  summary: z.string(),
+})
+export type Check = z.infer<typeof checkSchema>
+
+export const checksSchema = z.object({
+  checks: z.array(checkSchema),
+  page: z.number(),
+  hasMore: z.boolean(),
+})
+
 // A CI run's log, grouped into jobs and steps by the server. A line is a
 // list of styled spans; fg/bg are indices into the 16-colour ANSI palette.
 const logSpanSchema = z.object({

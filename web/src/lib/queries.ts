@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { apiGet, repoUrl } from './api'
 import {
   blobSchema,
+  checksSchema,
   commitDetailSchema,
   commitStatusesSchema,
   compareSchema,
@@ -126,6 +127,18 @@ export function useCommitStatuses(repo: string, sha: string) {
     // A commit whose checks are still running is asked about again, so the
     // glyph turns without a reload.
     refetchInterval: (query) => (query.state.data?.overall === 'pending' ? 5000 : false),
+  })
+}
+
+// useChecks lists a repository's checks across its commits, newest first.
+// A page with a check still running is asked for again.
+export function useChecks(repo: string, page: number) {
+  return useQuery({
+    queryKey: ['checks', repo, page],
+    queryFn: () => apiGet(repoUrl(repo, '/checks', { page, per_page: 30 }), checksSchema),
+    enabled: repo.length > 0,
+    refetchInterval: (query) =>
+      query.state.data?.checks.some((c) => c.state === 'pending') ? 5000 : false,
   })
 }
 

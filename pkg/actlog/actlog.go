@@ -309,6 +309,8 @@ func processLine(rl *Run, jobs map[string]*Job, raw string) {
 	if idx := strings.LastIndex(label, "/"); idx >= 0 {
 		wf, id = label[:idx], label[idx+1:]
 	}
+	// act pads job names so its prefixes line up.
+	wf, id = strings.TrimSpace(wf), strings.TrimSpace(id)
 	key := wf + "\x00" + id
 	j := jobs[key]
 	if j == nil {

@@ -526,6 +526,11 @@ curl -H "Authorization: token $TOKEN" \
   toggle for every status whose log the forge can fetch. The log opens in
   place, grouped into jobs and steps, and follows a run that is still going.
   The same grouping is available as JSON with `?format=steps`.
+- **The CI tab** on a repository's page lists every check reported for any of
+  its commits, newest first, each with its commit and the same log toggle. It
+  appears once a repository has had a check reported. The list is
+  `GET /api/v1/repos/{repo}/checks` and comes from the statuses the forge
+  stores, so it works with any reporter, not only sprinkle-runner.
 - `--context NAME` (`?context=NAME`) picks the status when more than one of a
   commit's statuses has a log.
 - `?offset=N` skips the first N bytes, and the `X-Status-State` header carries

@@ -22,6 +22,17 @@ func (*commitStatusStore) GetCommitStatuses(ctx context.Context, h db.Handler, r
 	return statuses, err
 }
 
+// ListCommitStatuses implements store.CommitStatusStore.
+func (*commitStatusStore) ListCommitStatuses(ctx context.Context, h db.Handler, repoID int64, limit, offset int) ([]models.CommitStatus, error) {
+	var statuses []models.CommitStatus
+	query := h.Rebind(`SELECT * FROM commit_statuses
+			WHERE repo_id = ?
+			ORDER BY updated_at DESC, id DESC
+			LIMIT ? OFFSET ?;`)
+	err := h.SelectContext(ctx, &statuses, query, repoID, limit, offset)
+	return statuses, err
+}
+
 // SetCommitStatus implements store.CommitStatusStore.
 func (*commitStatusStore) SetCommitStatus(ctx context.Context, h db.Handler, repoID int64, sha, statusContext, state, description, targetURL string, creatorID int64) error {
 	// ON CONFLICT ... DO UPDATE with `excluded` works on both sqlite and
