@@ -5,6 +5,7 @@ import { useListNav } from '../../lib/useKeyboardNav'
 import { cx, Empty, ErrorState, relativeTime, SignaturePill, Spinner } from '../ui'
 import KeyboardHelp from '../KeyboardHelp'
 import { StatusGlyph } from './CommitStatus'
+import { ChangeId } from './ChangeId'
 
 const HELP: [string, string][] = [
   ['j / k', 'move down / up'],
@@ -99,6 +100,7 @@ export default function CommitList({ repo, refName }: { repo: string; refName: s
                 )}
                 <SignaturePill sig={c.signature} />
                 <StatusGlyph repo={repo} sha={c.sha} />
+                <ChangeId id={c.changeId} />
                 <code className="rounded bg-neutral-100 px-2 py-0.5 text-xs text-neutral-500">
                   {c.shortSha}
                 </code>

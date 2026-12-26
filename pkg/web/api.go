@@ -263,6 +263,9 @@ type commitMeta struct {
 	// note — the "which commits were model-written" flag the log renders as a
 	// badge. Omitted (false) for the common, human-written case.
 	MachineWritten bool `json:"machineWritten,omitempty"`
+	// ChangeID is the Jujutsu change the commit is a version of, when the
+	// commit carries jj's change-id header.
+	ChangeID string `json:"changeId,omitempty"`
 }
 
 // signatureMeta is the wire form of a signature verdict on a commit or tag.
@@ -495,6 +498,7 @@ func apiLog(w http.ResponseWriter, r *http.Request) {
 	}
 	attachSignatures(r.Context(), gr, out)
 	attachProvenanceFlags(gr, out)
+	attachChangeIDs(r.Context(), gr.Path, out)
 	apiJSON(w, http.StatusOK, map[string]any{
 		"ref":     ref.Name().Short(),
 		"page":    page,
@@ -530,6 +534,7 @@ func apiCommit(w http.ResponseWriter, r *http.Request) {
 	}
 	metas := []commitMeta{toCommitMeta(c)}
 	attachSignatures(r.Context(), gr, metas)
+	attachChangeIDs(r.Context(), gr.Path, metas)
 	resp := diffPayload(diff)
 	resp["commit"] = metas[0]
 
