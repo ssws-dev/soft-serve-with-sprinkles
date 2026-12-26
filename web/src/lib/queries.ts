@@ -120,6 +120,17 @@ export function useReview(repo: string, revision: string) {
   })
 }
 
+// A pending check is only treated as running for so long. A run that was
+// killed never reports again, and its status stays pending for good; pages
+// should not keep asking about it, or call it running, forever.
+const LIVE_FOR_MS = 6 * 60 * 60 * 1000
+
+export function isLive(state: string, updatedAt: string): boolean {
+  if (state !== 'pending') return false
+  const at = new Date(updatedAt).getTime()
+  return Number.isNaN(at) || Date.now() - at < LIVE_FOR_MS
+}
+
 export function useCommitStatuses(repo: string, sha: string) {
   return useQuery({
     queryKey: ['statuses', repo, sha],
@@ -127,7 +138,8 @@ export function useCommitStatuses(repo: string, sha: string) {
     enabled: repo.length > 0 && sha.length > 0,
     // A commit whose checks are still running is asked about again, so the
     // glyph turns without a reload.
-    refetchInterval: (query) => (query.state.data?.overall === 'pending' ? 5000 : false),
+    refetchInterval: (query) =>
+      query.state.data?.statuses.some((s) => isLive(s.state, s.updatedAt)) ? 5000 : false,
   })
 }
 
@@ -139,7 +151,7 @@ export function useChecks(repo: string, page: number) {
     queryFn: () => apiGet(repoUrl(repo, '/checks', { page, per_page: 30 }), checksSchema),
     enabled: repo.length > 0,
     refetchInterval: (query) =>
-      query.state.data?.checks.some((c) => c.state === 'pending') ? 5000 : false,
+      query.state.data?.checks.some((c) => isLive(c.state, c.updatedAt)) ? 5000 : false,
   })
 }
 
@@ -153,7 +165,8 @@ export function useRunLog(repo: string, sha: string, context: string, enabled: b
       apiGet(repoUrl(repo, `/statuses/${sha}/log`, { format: 'steps', context }), runLogSchema),
     enabled: enabled && repo.length > 0 && sha.length > 0,
     retry: false,
-    refetchInterval: (query) => (query.state.data?.state === 'pending' ? 3000 : false),
+    refetchInterval: (query) =>
+      query.state.data && isLive(query.state.data.state, query.state.data.updatedAt) ? 3000 : false,
   })
 }
 

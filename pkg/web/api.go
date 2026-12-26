@@ -1111,6 +1111,7 @@ func apiGetStatusLog(w http.ResponseWriter, r *http.Request) {
 		apiJSON(w, http.StatusOK, map[string]any{
 			"context":   st.Context,
 			"state":     st.State,
+			"updatedAt": st.UpdatedAt,
 			"truncated": limited.N <= 0,
 			"log":       run,
 		})

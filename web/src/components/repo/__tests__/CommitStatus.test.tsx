@@ -5,7 +5,7 @@ import { StatusList } from '../CommitStatus'
 
 const SHA = '0123456789abcdef0123456789abcdef01234567'
 
-const statuses = (state: string) => ({
+const statuses = (state: string, at = new Date().toISOString()) => ({
   sha: SHA,
   overall: state,
   statuses: [
@@ -16,7 +16,7 @@ const statuses = (state: string) => ({
       targetUrl: 'https://ci.example.test/runs/x/1',
       hasLog: true,
       createdAt: '2026-12-25T00:00:00Z',
-      updatedAt: '2026-12-25T00:00:00Z',
+      updatedAt: at,
     },
     {
       context: 'elsewhere',
@@ -31,9 +31,10 @@ const statuses = (state: string) => ({
 })
 
 // What the server sends for a log: an empty list and an empty line are null.
-const log = (state: string) => ({
+const log = (state: string, at = new Date().toISOString()) => ({
   context: 'sprinkle-runner',
   state,
+  updatedAt: at,
   truncated: false,
   log: {
     preamble: [[{ t: 'fetching refs/heads/main' }]],
@@ -63,7 +64,7 @@ const log = (state: string) => ({
   },
 })
 
-function mockApi(state: string, logStatus = 200) {
+function mockApi(state: string, logStatus = 200, at = new Date().toISOString()) {
   const calls: string[] = []
   vi.stubGlobal(
     'fetch',
@@ -81,12 +82,12 @@ function mockApi(state: string, logStatus = 200) {
       }
       if (url.includes('/log')) {
         return logStatus === 200
-          ? new Response(JSON.stringify(log(state)), { status: 200 })
+          ? new Response(JSON.stringify(log(state, at)), { status: 200 })
           : new Response(JSON.stringify({ error: 'the runner did not return the log' }), {
               status: logStatus,
             })
       }
-      return new Response(JSON.stringify(statuses(state)), { status: 200 })
+      return new Response(JSON.stringify(statuses(state, at)), { status: 200 })
     }),
   )
   return calls
@@ -160,6 +161,17 @@ describe('StatusList', () => {
     expect(screen.getByText('go test').closest('details')?.open).toBe(true)
     // No artifacts, no artifacts box.
     expect(screen.queryByTestId('run-artifacts')).toBeNull()
+  })
+
+  it('does not call a run that went silent hours ago running', async () => {
+    mockApi('pending', 200, '2026-01-01T00:00:00Z')
+    renderList()
+    fireEvent.click(await screen.findByRole('button', { name: 'show log' }))
+    await screen.findByTestId('run-log')
+    expect(screen.queryByText(/Running\. This log updates by itself\./)).toBeNull()
+    expect(
+      screen.getByText('This run never reported a result. It was probably interrupted.'),
+    ).toBeTruthy()
   })
 
   it('says so when the runner no longer has the log', async () => {

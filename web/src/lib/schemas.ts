@@ -312,6 +312,7 @@ export type LogJob = z.infer<typeof logJobSchema>
 export const runLogSchema = z.object({
   context: z.string(),
   state: commitStatusStateSchema,
+  updatedAt: z.string().optional().default(''),
   truncated: z.boolean(),
   log: z.object({
     preamble: logLinesSchema,

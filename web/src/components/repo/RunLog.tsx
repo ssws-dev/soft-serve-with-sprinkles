@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { ApiError, apiDownload, repoUrl } from '../../lib/api'
-import { useRunArtifacts, useRunLog } from '../../lib/queries'
+import { isLive, useRunArtifacts, useRunLog } from '../../lib/queries'
 import type { LogJob, LogLine, LogStep } from '../../lib/schemas'
 import { cx, formatBytes } from '../ui'
 
@@ -184,14 +184,21 @@ export default function RunLog({
     )
   }
 
-  const { log, state, truncated } = query.data
-  const running = state === 'pending'
+  const { log, state, truncated, updatedAt } = query.data
+  const running = isLive(state, updatedAt)
+  // Pending, but silent for hours: the run was most likely killed.
+  const stalled = state === 'pending' && !running
   const empty = log.preamble.length === 0 && log.jobs.length === 0 && log.epilogue.length === 0
   return (
     <div className="bg-neutral-900" data-testid="run-log">
       {running && (
         <div className="border-b border-white/10 px-4 py-1.5 text-xs text-amber-400">
           ● Running. This log updates by itself.
+        </div>
+      )}
+      {stalled && (
+        <div className="border-b border-white/10 px-4 py-1.5 text-xs text-neutral-400">
+          This run never reported a result. It was probably interrupted.
         </div>
       )}
       <Artifacts repo={repo} sha={sha} context={context} live={running} />
