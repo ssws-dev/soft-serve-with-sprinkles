@@ -646,6 +646,11 @@ ignores the grant will hand any of its logs to anyone who can post a status on
 any repository and point it at that log. Leave the check out only for a
 service whose logs are already open to everyone who can reach the forge.
 
+The service does not need to know which repositories are public. Every link
+the forge hands out under a listed address carries a grant, for public
+repositories too, so a service can ask for one on every request and the
+"details" link still opens.
+
 Two more things to know before adding a source:
 
 - Every source for a forge shares the one grant secret, and sees the grants

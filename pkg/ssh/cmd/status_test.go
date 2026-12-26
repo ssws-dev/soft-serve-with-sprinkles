@@ -149,16 +149,18 @@ func TestStatusPrintsStatusesWithGrantedRunLinks(t *testing.T) {
 		t.Fatalf("fallback link changed beyond the grant: %q", fu.String())
 	}
 
-	// A repository anyone can read needs no grant, so none is minted.
+	// A repository anyone can read gets a grant too, for that repository.
 	out, _, err = runRepoOutput(t, owner, "status", "open", "main")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(out, cigrant.Param+"=") {
-		t.Fatalf("public repository's links carry a grant: %q", out)
+	_, st = statusLines(t, out)
+	pu, err := url.Parse(st["sprinkle-runner"][3])
+	if err != nil {
+		t.Fatal(err)
 	}
-	if _, st := statusLines(t, out); st["sprinkle-runner"][3] != testRunner+"/runs/open/1" {
-		t.Fatalf("public runner link = %q", st["sprinkle-runner"][3])
+	if _, ok := cigrant.Verify(testGrantSecret, "open", pu.Query().Get(cigrant.Param), time.Now()); !ok {
+		t.Fatalf("public runner link has no valid grant: %q", st["sprinkle-runner"][3])
 	}
 }
 

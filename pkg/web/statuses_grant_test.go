@@ -123,15 +123,24 @@ func TestStatusLinksCarryRunGrants(t *testing.T) {
 		}
 	}
 
-	// A repository anyone can read needs no grant: the runner can see that
-	// for itself.
+	// A repository anyone can read gets a grant as well, for every caller:
+	// a log source that cannot tell public from private may ask for one on
+	// each request. It is a grant for that repository and no other.
 	for _, caller := range []string{"anonymous", "stranger-token", "owner-token"} {
 		links, code := f.statusLinks(t, "", caller, "other/public")
 		if code != http.StatusOK {
 			t.Fatalf("%s got %d for the public repository", caller, code)
 		}
-		if links["runner"] != runnerLink {
-			t.Fatalf("%s: public repository's link changed: %s", caller, links["runner"])
+		u, err := url.Parse(links["runner"])
+		if err != nil {
+			t.Fatal(err)
+		}
+		g := u.Query().Get(cigrant.Param)
+		if _, ok := cigrant.Verify("shared", "other/public", g, time.Now()); !ok {
+			t.Fatalf("%s: public repository's link has no valid grant: %s", caller, links["runner"])
+		}
+		if _, ok := cigrant.Verify("shared", hiddenName, g, time.Now()); ok {
+			t.Fatalf("%s: a public repository's grant opens the private one", caller)
 		}
 	}
 
