@@ -58,7 +58,7 @@ export default function BlobView({
             </div>
           ) : isMarkdown ? (
             <div className="rounded-xl border border-black/5 bg-white p-6 sm:p-8">
-              <Markdown>{blob.data.content ?? ''}</Markdown>
+              <Markdown base={{ repo, ref: refName, path }}>{blob.data.content ?? ''}</Markdown>
             </div>
           ) : (
             <CodeView content={blob.data.content ?? ''} filename={blob.data.name} />

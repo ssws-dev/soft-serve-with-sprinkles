@@ -5,7 +5,7 @@ use Systemd to manage Soft Serve as a service on your host machine.
 
 Our Soft Serve deb/rpm packages come with Systemd service files pre-packaged.
 You can install `soft-serve` from our Apt/Yum repositories. Follow the
-[installation instructions](README.md#installation) for
+[installation instructions](docs/install.md) for
 more information.
 
 ## Writing a Systemd Service File

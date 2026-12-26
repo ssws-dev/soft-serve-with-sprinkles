@@ -329,7 +329,11 @@ export default function Home() {
           className="mb-8 rounded-2xl border border-black/5 bg-white/70 p-6 sm:p-8"
           data-testid="landing"
         >
-          <Markdown>{landing.data.content}</Markdown>
+          <Markdown
+            base={{ repo: landing.data.repo, ref: landing.data.ref, path: landing.data.path }}
+          >
+            {landing.data.content}
+          </Markdown>
         </section>
       )}
       {atRoot && showHero && (

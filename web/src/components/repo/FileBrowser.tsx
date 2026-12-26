@@ -64,13 +64,19 @@ export default function FileBrowser({
       {tree.error && <ErrorState message={(tree.error as Error).message} />}
 
       {tree.data && (
-        <div ref={containerRef} className="overflow-hidden rounded-xl border border-black/5 bg-white">
+        <div
+          ref={containerRef}
+          className="overflow-hidden rounded-xl border border-black/5 bg-white"
+        >
           <table className="w-full text-sm">
             <tbody>
               {path && (
                 <tr className="border-b border-black/5">
                   <td className="px-4 py-2" colSpan={2}>
-                    <Link to={dirLink(parentOf(path))} className="text-neutral-500 hover:text-raspberry">
+                    <Link
+                      to={dirLink(parentOf(path))}
+                      className="text-neutral-500 hover:text-raspberry"
+                    >
                       ../
                     </Link>
                   </td>
@@ -111,7 +117,9 @@ export default function FileBrowser({
 
       {path === '' && readme.data && (
         <div className="rounded-xl border border-black/5 bg-white p-6 sm:p-8">
-          <Markdown>{readme.data.content}</Markdown>
+          <Markdown base={{ repo, ref: refName, path: readme.data.path }}>
+            {readme.data.content}
+          </Markdown>
         </div>
       )}
 
