@@ -26,6 +26,11 @@ func NewRouter(ctx context.Context) http.Handler {
 	// UI and Git so they are never read as a repository named "skin".
 	SkinController(ctx, router)
 
+	// Jujutsu's own protocol, passed on to the companion service when one
+	// is configured. Before the web UI and Git, which would otherwise read
+	// these paths as a page or a repository.
+	JJController(ctx, router)
+
 	// Web UI routes (embedded SPA). Registered before Git so it can claim
 	// browser and asset requests; all git protocol traffic falls through.
 	// See pkg/webui.IsUIRequest.

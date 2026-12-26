@@ -137,6 +137,16 @@ type StatsConfig struct {
 	ListenAddr string `env:"LISTEN_ADDR" yaml:"listen_addr"`
 }
 
+// JJConfig points the server at an optional companion service that serves
+// Jujutsu's own protocol for its repositories. Off unless URL is set.
+type JJConfig struct {
+	// URL is the companion's address. When set, the HTTP server passes
+	// Jujutsu's calls (/jj/v1/ and the /jj_server.* gRPC services) on to
+	// it, and accepts cleartext HTTP/2 so gRPC can reach it through a
+	// reverse proxy. The companion checks every caller itself.
+	URL string `env:"URL" yaml:"url"`
+}
+
 // LogConfig is the logger configuration.
 type LogConfig struct {
 	// Format is the format of the logs.
@@ -390,6 +400,9 @@ type Config struct {
 
 	// Stats is the configuration for the stats server.
 	Stats StatsConfig `envPrefix:"STATS_" yaml:"stats"`
+
+	// JJ is the configuration for the optional Jujutsu companion service.
+	JJ JJConfig `envPrefix:"JJ_" yaml:"jj"`
 
 	// Log is the logger configuration.
 	Log LogConfig `envPrefix:"LOG_" yaml:"log"`
@@ -707,6 +720,14 @@ func (c *Config) Validate() error {
 			return err
 		}
 		c.DataPath = dp
+	}
+
+	if raw := c.JJ.URL; raw != "" {
+		u, err := url.Parse(raw)
+		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+			(u.Path != "" && u.Path != "/") || u.RawQuery != "" || u.Fragment != "" || u.User != nil {
+			return fmt.Errorf("jj.url must be an http(s) address with no path: %q", raw)
+		}
 	}
 
 	runners := c.Statuses.Runners()

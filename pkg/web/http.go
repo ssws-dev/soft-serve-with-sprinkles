@@ -47,6 +47,16 @@ func NewHTTPServer(ctx context.Context) (*HTTPServer, error) {
 		},
 	}
 
+	if cfg.JJ.URL != "" {
+		// gRPC needs HTTP/2 from end to end. Behind a reverse proxy that
+		// ends TLS, that means accepting HTTP/2 without TLS here.
+		p := new(http.Protocols)
+		p.SetHTTP1(true)
+		p.SetHTTP2(true)
+		p.SetUnencryptedHTTP2(true)
+		s.Server.Protocols = p
+	}
+
 	return s, nil
 }
 

@@ -190,6 +190,12 @@ statuses:
   #runner_url: "https://ci.example.com"
   #grant_secret: ""
 
+# Jujutsu (jj) companion service. Experimental and off by default. Set the
+# address of the companion and this server passes jj's own protocol on to
+# it under the same name as the forge. See docs/jj.md.
+#jj:
+#  url: "http://127.0.0.1:28081"
+
 # Web UI skin. Every key is optional; leave the block out for the stock look.
 # Image paths are relative to the data directory and must stay inside it.
 # Colors are CSS hex ("#rgb" or "#rrggbb"). Unset colors keep their defaults.

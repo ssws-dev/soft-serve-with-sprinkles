@@ -121,6 +121,10 @@ func apiMeta(w http.ResponseWriter, r *http.Request) {
 	if t := requestTenantMeta(r); t != nil {
 		out["tenant"] = t
 	}
+	// Present only when this server fronts a Jujutsu companion service.
+	if cfg.JJ.URL != "" {
+		out["jj"] = true
+	}
 	apiJSON(w, http.StatusOK, out)
 }
 
