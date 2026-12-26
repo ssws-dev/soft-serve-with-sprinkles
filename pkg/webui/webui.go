@@ -10,9 +10,11 @@ import (
 	"bytes"
 	"embed"
 	"encoding/json"
+	"html"
 	"io/fs"
 	"net/http"
 	"path"
+	"sort"
 	"strings"
 	"sync"
 )
@@ -56,10 +58,25 @@ type Skin struct {
 	Font  string `json:"font,omitempty"`
 	// FontURL is a stylesheet (http(s)) the page loads before first paint.
 	FontURL string `json:"font_url,omitempty"`
+	// Scripts are extra script tags written into <head>, typically the
+	// operator's own analytics. They are not part of window.__SKIN__ or the
+	// meta API: the server writes the tags itself.
+	Scripts []Script `json:"-"`
+}
+
+// Script is one external script tag: a URL and data-* attributes.
+type Script struct {
+	Src   string
+	Attrs map[string]string
 }
 
 // IsZero reports whether the skin changes nothing from the stock look.
 func (s *Skin) IsZero() bool {
+	return s == nil || (s.lookIsZero() && len(s.Scripts) == 0)
+}
+
+// lookIsZero reports whether there is nothing for window.__SKIN__ to carry.
+func (s *Skin) lookIsZero() bool {
 	return s == nil || (s.Title == "" && s.Logo == "" && s.Favicon == "" && len(s.Light) == 0 && len(s.Dark) == 0 && s.Theme == "" && s.Font == "" && s.FontURL == "")
 }
 
@@ -74,6 +91,40 @@ func injectSkin(html []byte, skin *Skin) []byte {
 	if skin.IsZero() {
 		return html
 	}
+	if !skin.lookIsZero() {
+		html = injectLook(html, skin)
+	}
+	if tags := scriptTags(skin.Scripts); len(tags) > 0 {
+		if i := bytes.Index(html, []byte("</head>")); i >= 0 {
+			html = append(append(append([]byte{}, html[:i]...), tags...), html[i:]...)
+		}
+	}
+	return html
+}
+
+// scriptTags renders the skin's extra scripts. Every value is HTML-escaped
+// and attributes are written in name order so the page is stable.
+func scriptTags(scripts []Script) []byte {
+	var b bytes.Buffer
+	for _, s := range scripts {
+		if s.Src == "" {
+			continue
+		}
+		b.WriteString(`<script defer src="` + html.EscapeString(s.Src) + `"`)
+		names := make([]string, 0, len(s.Attrs))
+		for n := range s.Attrs {
+			names = append(names, n)
+		}
+		sort.Strings(names)
+		for _, n := range names {
+			b.WriteString(" " + html.EscapeString(n) + `="` + html.EscapeString(s.Attrs[n]) + `"`)
+		}
+		b.WriteString("></script>\n")
+	}
+	return b.Bytes()
+}
+
+func injectLook(html []byte, skin *Skin) []byte {
 	js, err := json.Marshal(skin)
 	if err != nil {
 		return html

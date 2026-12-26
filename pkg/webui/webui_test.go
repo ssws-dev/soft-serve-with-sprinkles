@@ -179,3 +179,41 @@ func TestInjectSkin_EscapesScriptClose(t *testing.T) {
 		t.Errorf("theme missing: %s", out)
 	}
 }
+
+func TestInjectSkin_Scripts(t *testing.T) {
+	page := []byte("<!doctype html><html><head><!--skin--><script>var t</script></head><body></body></html>")
+
+	// Scripts alone: the tag is written, and window.__SKIN__ is not, since
+	// there is no look to carry.
+	only := &Skin{Scripts: []Script{{
+		Src:   "https://stats.example.com/js/script.js?a=1&b=2",
+		Attrs: map[string]string{"data-domain": `a.test"><img src=x>`, "data-api": "/e"},
+	}}}
+	if only.IsZero() {
+		t.Fatal("a skin with only scripts must not count as empty")
+	}
+	got := string(injectSkin(page, only))
+	want := `<script defer src="https://stats.example.com/js/script.js?a=1&amp;b=2" data-api="/e" data-domain="a.test&#34;&gt;&lt;img src=x&gt;"></script>` + "\n</head>"
+	if !strings.Contains(got, want) {
+		t.Errorf("script tag wrong:\n got %s\nwant …%s", got, want)
+	}
+	if strings.Contains(got, "window.__SKIN__") {
+		t.Errorf("look script written for a scripts-only skin: %s", got)
+	}
+	if strings.Count(got, "<img") != 0 {
+		t.Errorf("attribute value escaped the tag: %s", got)
+	}
+
+	// With a look too, both are there, and the scripts stay out of the JSON.
+	both := &Skin{Title: "X", Scripts: only.Scripts}
+	got = string(injectSkin(page, both))
+	if !strings.Contains(got, `window.__SKIN__={"title":"X"}`) || !strings.Contains(got, `<script defer src="https://stats.example.com`) {
+		t.Errorf("look or script missing: %s", got)
+	}
+
+	// No scripts configured: no external script tag at all.
+	got = string(injectSkin(page, &Skin{Title: "X"}))
+	if strings.Contains(got, "<script defer") {
+		t.Errorf("script tag without configuration: %s", got)
+	}
+}

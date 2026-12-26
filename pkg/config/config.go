@@ -299,6 +299,23 @@ type SkinConfig struct {
 	// typically a Google Fonts CSS URL that provides the family named in
 	// Font. Empty loads nothing.
 	FontURL string `env:"FONT_URL" yaml:"font_url"`
+
+	// Scripts are extra <script> tags for this skin's pages, meant for a
+	// self-chosen analytics script (Plausible, Umami, GoatCounter). Nothing
+	// is loaded unless listed here. YAML only; no environment form.
+	Scripts []SkinScript `env:"-" yaml:"scripts"`
+}
+
+// SkinScript is one external script a skin adds to its pages. It is written
+// as <script defer src="Src" data-…="…">; only data-* attributes are
+// accepted, so the config can name a script and hand it settings but cannot
+// put markup or inline code in the page.
+type SkinScript struct {
+	// Src is the absolute http(s) URL of the script.
+	Src string `env:"-" yaml:"src"`
+
+	// Attrs are data-* attributes for the tag, e.g. data-domain.
+	Attrs map[string]string `env:"-" yaml:"attrs"`
 }
 
 // TenantConfig is one white-labeled view of the instance ("white-label
@@ -791,6 +808,12 @@ var skinColorRe = regexp.MustCompile(`^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$`)
 // window.__SKIN__ script.
 var skinFontRe = regexp.MustCompile(`^[A-Za-z0-9 ,'"_-]+$`)
 
+// maxSkinScripts caps how many script tags one skin may add.
+const maxSkinScripts = 4
+
+// skinScriptAttrRe is the only kind of attribute a skin script may carry.
+var skinScriptAttrRe = regexp.MustCompile(`^data-[a-z0-9]+(?:-[a-z0-9]+)*$`)
+
 // SkinImageTypes maps the file extensions a skin logo/favicon may have to the
 // Content-Type they are served with. Anything else is refused at config time
 // so the HTTP handler never has to sniff.
@@ -842,6 +865,27 @@ func (s *SkinConfig) validate(c *Config, key string) error {
 		u, err := url.Parse(s.FontURL)
 		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(s.FontURL) > 2048 {
 			return fmt.Errorf("%s.font_url: %q must be an absolute http(s) URL of a stylesheet", key, s.FontURL)
+		}
+	}
+
+	if len(s.Scripts) > maxSkinScripts {
+		return fmt.Errorf("%s.scripts: at most %d scripts", key, maxSkinScripts)
+	}
+	for i := range s.Scripts {
+		sc := &s.Scripts[i]
+		sk := fmt.Sprintf("%s.scripts[%d]", key, i)
+		sc.Src = strings.TrimSpace(sc.Src)
+		u, err := url.Parse(sc.Src)
+		if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || len(sc.Src) > 2048 {
+			return fmt.Errorf("%s.src: %q must be an absolute http(s) URL of a script", sk, sc.Src)
+		}
+		for name, val := range sc.Attrs {
+			if !skinScriptAttrRe.MatchString(name) {
+				return fmt.Errorf("%s.attrs: %q is not a data-* attribute (lowercase letters, digits and hyphens)", sk, name)
+			}
+			if len(val) > 200 || strings.ContainsFunc(val, unicode.IsControl) {
+				return fmt.Errorf("%s.attrs.%s: value must be at most 200 characters with no control characters", sk, name)
+			}
 		}
 	}
 

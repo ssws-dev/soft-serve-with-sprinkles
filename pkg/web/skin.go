@@ -62,6 +62,9 @@ func skinOf(sc config.SkinConfig) *webui.Skin {
 	if sc.Favicon != "" || sc.Logo != "" {
 		s.Favicon = skinFaviconPath
 	}
+	for _, sc := range sc.Scripts {
+		s.Scripts = append(s.Scripts, webui.Script{Src: sc.Src, Attrs: sc.Attrs})
+	}
 	s.Light = paletteVars(sc.Light)
 	s.Dark = paletteVars(sc.Dark)
 	return s

@@ -212,6 +212,11 @@ statuses:
 #  theme: "dark"                       # first-visit color mode; default: OS preference
 #  font: "'JetBrains Mono', monospace" # CSS font-family for the UI; default: Inter / sans
 #  font_url: "https://fonts.googleapis.com/css2?family=JetBrains+Mono&display=swap" # stylesheet that provides it
+#  # Extra script tags, e.g. your own analytics. Nothing is loaded unless
+#  # listed here; only data-* attributes are allowed. YAML only.
+#  scripts:
+#    - src: "https://plausible.example.com/js/script.js"
+#      attrs: { data-domain: "code.example.com" }
 # White-label lite: requests on these hostnames wear the tenant's skin and see
 # only the repositories under its name prefix (URLs keep the prefix). Users,
 # keys and admins stay instance-wide. YAML only; no environment form.

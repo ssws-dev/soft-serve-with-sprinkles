@@ -220,3 +220,60 @@ func TestSkinFontURL(t *testing.T) {
 		t.Errorf("tenant: got %v", err)
 	}
 }
+
+func TestSkinScripts(t *testing.T) {
+	is := is.New(t)
+	td := t.TempDir()
+
+	// Nothing is loaded unless asked for.
+	is.Equal(len(DefaultConfig().Skin.Scripts), 0)
+
+	p := writeSkinConfig(t, td, `
+skin:
+  scripts:
+    - src: " https://stats.example.com/js/script.js "
+      attrs: { data-domain: "code.example.com", data-api: "/api/event" }
+tenants:
+  - hosts: ["a.test"]
+    prefix: "a/"
+    skin:
+      scripts:
+        - src: "https://stats.example.com/js/script.js"
+          attrs: { data-domain: "a.test" }
+`)
+	cfg := &Config{DataPath: td}
+	is.NoErr(parseFile(cfg, p))
+	is.NoErr(cfg.Validate())
+	is.Equal(cfg.Skin.Scripts[0].Src, "https://stats.example.com/js/script.js")
+	is.Equal(cfg.Skin.Scripts[0].Attrs["data-domain"], "code.example.com")
+	is.Equal(cfg.Tenants[0].Skin.Scripts[0].Attrs["data-domain"], "a.test")
+	is.NoErr(cfg.Validate()) // idempotent
+
+	bad := map[string]SkinScript{
+		"relative":      {Src: "/js/script.js"},
+		"javascript":    {Src: "javascript:alert(1)"},
+		"data url":      {Src: "data:text/javascript,alert(1)"},
+		"empty":         {},
+		"event handler": {Src: "https://x.test/s.js", Attrs: map[string]string{"onload": "alert(1)"}},
+		"plain attr":    {Src: "https://x.test/s.js", Attrs: map[string]string{"integrity": "x"}},
+		"attr markup":   {Src: "https://x.test/s.js", Attrs: map[string]string{`data-x"><script>`: "x"}},
+		"upper attr":    {Src: "https://x.test/s.js", Attrs: map[string]string{"data-Domain": "x"}},
+		"newline value": {Src: "https://x.test/s.js", Attrs: map[string]string{"data-domain": "a\nb"}},
+		"long value":    {Src: "https://x.test/s.js", Attrs: map[string]string{"data-domain": strings.Repeat("a", 201)}},
+	}
+	for name, sc := range bad {
+		err := (&Config{DataPath: td, Skin: SkinConfig{Scripts: []SkinScript{sc}}}).Validate()
+		if err == nil || !strings.Contains(err.Error(), "skin.scripts[0]") {
+			t.Errorf("%s: got %v, want a skin.scripts[0] error", name, err)
+		}
+	}
+
+	many := make([]SkinScript, maxSkinScripts+1)
+	for i := range many {
+		many[i].Src = "https://x.test/s.js"
+	}
+	err := (&Config{DataPath: td, Skin: SkinConfig{Scripts: many}}).Validate()
+	if err == nil || !strings.Contains(err.Error(), "skin.scripts") {
+		t.Errorf("too many: got %v", err)
+	}
+}

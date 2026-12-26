@@ -315,6 +315,29 @@ The same keys work as environment variables (`SOFT_SERVE_SKIN_TITLE`, `SOFT_SERV
 `SOFT_SERVE_SKIN_LIGHT_ACCENT`, `SOFT_SERVE_SKIN_DARK_SURFACE_ALT`, …), so a systemd
 `EnvironmentFile` or a container `-e` flag is enough.
 
+### Analytics and other scripts
+
+Soft Serve with Sprinkles ships with no trackers, and none are loaded unless you list them. If you
+want to count visits with your own analytics (Plausible, Umami, GoatCounter), add the script to
+the skin of the instance or of a tenant:
+
+```yaml
+skin:
+  scripts:
+    - src: "https://plausible.example.com/js/script.js"
+      attrs: { data-domain: "code.example.com" }
+```
+
+Each entry becomes `<script defer src="…" data-…="…">` at the end of `<head>` on that skin's
+pages. `src` is an absolute http(s) URL; `attrs` takes `data-*` attributes only, so the config can
+name a script and pass it settings but can't put markup or inline code in the page. At most four
+per skin. A tenant gets only its own scripts, never the instance's. YAML only; there is no
+environment form.
+
+Two things to know before you turn it on. The script runs on every page of that host, signed-in
+pages and private repositories included, so it sees those URLs. And the web UI is a single-page
+app, so pick a script that counts history navigations itself (Plausible's standard one does).
+
 How it fits together:
 
 - **Config** (`pkg/config`): colors must be `#rgb`/`#rrggbb` and image paths must resolve inside
