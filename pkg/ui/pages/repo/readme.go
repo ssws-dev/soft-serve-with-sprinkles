@@ -106,6 +106,10 @@ func (r *Readme) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 	case tea.WindowSizeMsg:
 		r.SetSize(msg.Width, msg.Height)
 	case EmptyRepoMsg:
+		// There is no readme to wait for: without this the tab showed
+		// its spinner for good, since only a loaded readme cleared it.
+		r.isLoading = false
+		r.readmePath = ""
 		cmds = append(cmds,
 			r.code.SetContent(defaultEmptyRepoMsg(r.common.Config(),
 				r.repo.Name()), ".md"),

@@ -160,6 +160,8 @@ func (r *Refs) Update(msg tea.Msg) (common.Model, tea.Cmd) {
 		}
 	case EmptyRepoMsg:
 		r.ref = nil
+		// Nothing will be listed, so nothing is loading.
+		r.isLoading = false
 		cmds = append(cmds, r.setItems([]selector.IdentifiableItem{}))
 	case spinner.TickMsg:
 		if r.isLoading && r.spinner.ID() == msg.ID {
