@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -105,6 +106,17 @@ var (
 	followStartFor = 20 * time.Minute
 )
 
+// followPause waits between two looks at a followed run. It is a variable
+// so a test can act between looks instead of racing them.
+var followPause = func(ctx context.Context) error {
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-time.After(followEvery):
+		return nil
+	}
+}
+
 // printRunLog prints the log of the run behind one of a commit's statuses,
 // following it while the status is pending when follow is set.
 func printRunLog(cmd *cobra.Command, rr proto.Repository, sha, statusContext string, follow bool) error {
@@ -128,10 +140,8 @@ func printRunLog(cmd *cobra.Command, rr proto.Repository, sha, statusContext str
 			if time.Now().After(waitUntil) {
 				return fmt.Errorf("no run was reported for this commit within %s", followStartFor)
 			}
-			select {
-			case <-ctx.Done():
-				return ctx.Err()
-			case <-time.After(followEvery):
+			if err := followPause(ctx); err != nil {
+				return err
 			}
 			continue
 		}
@@ -157,10 +167,8 @@ func printRunLog(cmd *cobra.Command, rr proto.Repository, sha, statusContext str
 		if !pending {
 			return nil
 		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(followEvery):
+		if err := followPause(ctx); err != nil {
+			return err
 		}
 	}
 }

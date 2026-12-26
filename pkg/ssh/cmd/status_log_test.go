@@ -281,13 +281,20 @@ func TestStatusLogFollowWaitsForAQueuedRun(t *testing.T) {
 	// The run is reported a little later: follow picks it up and prints it.
 	followStartFor = 10 * time.Second
 	runner.set("open/9", "queued, then ran\n")
-	go func() {
-		time.Sleep(30 * time.Millisecond)
-		if err := store.FromContext(ctx).SetCommitStatus(ctx, db.FromContext(ctx), rr.ID(), sha,
-			"sprinkle-runner", "success", "", testRunner+"/runs/open/9", proto.UserFromContext(owner).ID()); err != nil {
-			t.Error(err)
+	// The run is reported between the third and fourth look. Doing it from
+	// the pause keeps the write off the command's own reads.
+	oldPause := followPause
+	t.Cleanup(func() { followPause = oldPause })
+	looks := 0
+	followPause = func(context.Context) error {
+		if looks++; looks == 3 {
+			if err := store.FromContext(ctx).SetCommitStatus(ctx, db.FromContext(ctx), rr.ID(), sha,
+				"sprinkle-runner", "success", "", testRunner+"/runs/open/9", proto.UserFromContext(owner).ID()); err != nil {
+				t.Error(err)
+			}
 		}
-	}()
+		return nil
+	}
 	out, _, err := runRepoOutput(t, owner, "status", "open", sha, "--follow")
 	if err != nil || out != "queued, then ran\n" {
 		t.Fatalf("followed queued run = %q, %v", out, err)
