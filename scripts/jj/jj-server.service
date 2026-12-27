@@ -1,0 +1,21 @@
+[Unit]
+Description=jj-server, Jujutsu's reference server (behind sprinkle-jj)
+After=network.target
+
+[Service]
+User=sprinkle-jj
+Group=sprinkle-jj
+# Loopback only: clients reach it through sprinkle-jj, which holds its one token.
+ExecStart=/usr/local/bin/jj-server --host 127.0.0.1 --port 28080 \
+  --store-type sqlite --sqlite-path /var/lib/sprinkle-jj/server/meta.db \
+  --blob-path /var/lib/sprinkle-jj/server/blobs \
+  --auth-token-file /etc/sprinkle-jj/upstream.token
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/sprinkle-jj
+
+[Install]
+WantedBy=multi-user.target

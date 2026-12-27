@@ -1,0 +1,23 @@
+[Unit]
+Description=sprinkle-jj: the forge's Jujutsu companion (front door, provisioning and Git sync for jj-server)
+After=network.target jj-server.service soft-serve.service
+Wants=jj-server.service
+
+[Service]
+User=sprinkle-jj
+Group=sprinkle-jj
+EnvironmentFile=/etc/sprinkle-jj/sprinkle-jj.env
+ExecStart=/usr/local/bin/sprinkle-jj -listen ${SPRINKLE_JJ_LISTEN} \
+  -upstream http://127.0.0.1:28080 -upstream-token-file /etc/sprinkle-jj/upstream.token \
+  -forge ${SPRINKLE_JJ_FORGE} -forge-token-file /etc/sprinkle-jj/forge.token \
+  -state /var/lib/sprinkle-jj/state -jj /usr/local/bin/jj-server-client \
+  -public-url ${SPRINKLE_JJ_PUBLIC_URL} -interval 5s
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/sprinkle-jj
+
+[Install]
+WantedBy=multi-user.target

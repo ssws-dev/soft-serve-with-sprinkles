@@ -60,9 +60,90 @@ so work in progress stays invisible to people who can only read it.
 With the setting absent, none of this exists: no routes, no HTTP/2 without
 TLS, nothing in the API.
 
-The companion itself is still an experiment and lives on the
-`spike/jj-server` branch, under `spike/jj/`, with its design notes in
-`docs/design/jj-native-storage.md` there. Git stays the source of truth:
-bookmarks moved in jj arrive as ordinary branch pushes made with the
-user's own token, so branch protection, hooks and CI apply as they do to
-any push, and people who clone with Git see ordinary commits.
+Git stays the source of truth: bookmarks moved in jj arrive as ordinary
+branch pushes made with the user's own token, so branch protection, hooks
+and CI apply as they do to any push, and people who clone with Git see
+ordinary commits.
+
+## The companion, `sprinkle-jj`
+
+The companion is a separate program in this repository,
+`cmd/sprinkle-jj`. It is still an experiment: it works, it has tests, and
+it depends on a server whose storage format is not settled, so don't put
+work in it that exists nowhere else. It does four things:
+
+- **Front door.** It is the only thing that talks to jj-server. Every gRPC
+  call names a project or a repository; the companion asks the forge
+  whether the caller's token may push to the forge repository behind it,
+  and for a repository, whether it is the caller's own. Anything else gets
+  "not found".
+- **A repository per person.** `POST /jj/v1/repos/<owner>/<repo>` with a
+  forge token gives the caller their own jj repository for that forge
+  repository, importing its Git history the first time.
+- **Sync, both ways.** A bookmark you move becomes a push of that branch to
+  the forge, made with your token. A push to the forge by anyone moves the
+  bookmark in everyone's jj repository.
+- **Work in progress.** The list and diffs behind the In progress tab.
+
+What the sync will and won't do with a bookmark:
+
+| You did | The forge's branch | What happens |
+|---|---|---|
+| Made a new bookmark | does not exist | Pushed as a new branch |
+| Moved it forward | where you last saw it | Pushed (a fast-forward) |
+| Rewrote the change under it | where you last saw it | Pushed, replacing the branch, the way `jj git push` does |
+| Rewrote the change under it | moved by someone else | Not pushed; the import gives you a conflicted bookmark to sort out |
+| Moved it backwards | ahead of you | Not pushed |
+| Nothing | deleted on the forge | Stays deleted; your leftover bookmark is not pushed back |
+| Deleted the bookmark | exists | The branch stays: deletions are not sent |
+
+A change with a conflict, or a signed commit, is not copied to Git at all.
+
+### Running it
+
+You need three programs: `sprinkle-jj` from this repository, and
+`jj-server` and its `jj` client built from
+[jj-vcs/jj-server](https://github.com/jj-vcs/jj-server). The stock `jj`
+does not have the `jj server` commands yet.
+
+```sh
+go build ./cmd/sprinkle-jj
+
+jj-server --host 127.0.0.1 --port 28080 --store-type sqlite \
+  --sqlite-path /var/lib/sprinkle-jj/server/meta.db \
+  --blob-path /var/lib/sprinkle-jj/server/blobs \
+  --auth-token-file /etc/sprinkle-jj/upstream.token
+
+sprinkle-jj -listen 127.0.0.1:28081 \
+  -upstream http://127.0.0.1:28080 -upstream-token-file /etc/sprinkle-jj/upstream.token \
+  -forge http://127.0.0.1:23232 -forge-token-file /etc/sprinkle-jj/forge.token \
+  -state /var/lib/sprinkle-jj/state -jj /path/to/jj-with-server \
+  -public-url https://forge.example
+```
+
+`upstream.token` is any secret the two share; keep jj-server on loopback.
+`forge.token` is a forge access token the companion fetches with. It needs
+no right to push: nothing is ever pushed with it. Then point the forge at
+the companion with `jj.url` as above.
+
+`scripts/jj/` has systemd units for both and an install script for an Incus
+guest that already runs the forge.
+
+### Using it
+
+With the `jj` build that has `jj server` on your path as `jjs`, and a forge
+token in a file named by `JJ_SERVER_CLIENT_AUTH_TOKEN_FILE`:
+
+```sh
+scripts/jj/jj-forge-clone https://forge.example owner/repo
+cd repo
+# edit, then:
+jjs describe -m "what this does"
+jjs bookmark create my-feature -r @    # shows up on the forge as a branch
+```
+
+You can clone any repository you may push to. There is no push command:
+moving a bookmark is the push.
+
+The design notes, and the record of the experiment this grew out of, are
+in [design/jj-native-storage.md](design/jj-native-storage.md).

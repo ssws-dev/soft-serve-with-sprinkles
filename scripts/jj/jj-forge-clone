@@ -1,0 +1,20 @@
+#!/bin/sh
+# Get your jj repository for a forge repository and clone it.
+#
+#   jj-forge-clone https://code.bcc.sh owner/repo [directory]
+#
+# Needs: the jj build that has `jj server` (JJS, default "jjs"), jq, curl, and
+# your forge token in JJ_SERVER_CLIENT_AUTH_TOKEN_FILE or
+# JJ_SERVER_CLIENT_AUTH_TOKEN (the same variables that jj build reads).
+set -eu
+url=${1:?forge url}; repo=${2:?owner/repo}; dir=${3:-$(basename "$repo")}
+if [ -n "${JJ_SERVER_CLIENT_AUTH_TOKEN_FILE:-}" ]; then
+  token=$(head -n1 "$JJ_SERVER_CLIENT_AUTH_TOKEN_FILE")
+else
+  token=${JJ_SERVER_CLIENT_AUTH_TOKEN:?set JJ_SERVER_CLIENT_AUTH_TOKEN_FILE to a file holding your forge token}
+fi
+# The token goes to curl through a config on stdin, not the command line.
+answer=$(printf 'header = "Authorization: token %s"\n' "$token" | curl -fsS -K - -X POST "$url/jj/v1/repos/$repo") || {
+  echo "the forge has no such repository, or this token may not push to it" >&2; exit 1; }
+id=$(printf '%s' "$answer" | jq -r .repo_id)
+exec "${JJS:-jjs}" server clone --server "$url" "$id" "$dir"
