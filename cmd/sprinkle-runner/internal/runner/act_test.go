@@ -64,7 +64,7 @@ func TestCheckoutWorkspaceLeavesARef(t *testing.T) {
 		t.Run(ref, func(t *testing.T) {
 			src := t.TempDir()
 			job := Job{Repo: "owner/repo", Ref: ref, SHA: sha}
-			if err := checkoutWorkspace(context.Background(), src, origin, job, io.Discard); err != nil {
+			if err := checkoutWorkspace(context.Background(), src, origin, "", job, io.Discard); err != nil {
 				t.Fatalf("checkoutWorkspace: %v", err)
 			}
 

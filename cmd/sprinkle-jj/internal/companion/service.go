@@ -56,6 +56,16 @@ type Config struct {
 	JJ string
 	// PublicURL is the address clients reach the service at.
 	PublicURL string
+	// Runner is the address of a sprinkle-runner that may be asked to run a
+	// change in progress, and RunnerSecret its trigger secret. Empty leaves
+	// CI for work in progress off.
+	Runner, RunnerSecret string
+	// GrantSecret is the runner's -grant-secret. The runner shows the run of
+	// a change in progress only to a visitor with a grant for the
+	// repository's work-in-progress scope; with this set, the links the
+	// work-in-progress list hands out carry one. Empty leaves the links
+	// bare, and the run pages closed unless the runner shows everything.
+	GrantSecret string
 }
 
 // New returns a service for cfg, with its state loaded from cfg.StateDir. It
@@ -87,6 +97,9 @@ func New(cfg Config) (*Service, error) {
 	if err := s.load(); err != nil {
 		return nil, err
 	}
+	s.runner, s.runnerSecret = strings.TrimSuffix(cfg.Runner, "/"), cfg.RunnerSecret
+	s.ci = newCIStore(cfg.StateDir)
+	s.grantSecret = cfg.GrantSecret
 	conn, err := grpc.NewClient(u.Host, grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(64<<20)))
 	if err != nil {
@@ -120,6 +133,9 @@ func (s *Service) Handler() http.Handler {
 		switch {
 		case strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc"):
 			s.grpc(w, r)
+		case wipCIPathRe.MatchString(r.URL.Path):
+			m := wipCIPathRe.FindStringSubmatch(r.URL.Path)
+			s.wipCI(w, r, m[1], m[2], m[3])
 		case r.Method == http.MethodGet && wipDiffPathRe.MatchString(r.URL.Path):
 			m := wipDiffPathRe.FindStringSubmatch(r.URL.Path)
 			s.wipDiff(w, r, m[1], m[2])

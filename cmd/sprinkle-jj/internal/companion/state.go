@@ -60,7 +60,15 @@ type Service struct {
 
 	// importer replaces the jj binary's Git import; tests set it.
 	importer func(repo, project, jjRepo string) error
-	proxy    *httputil.ReverseProxy
+
+	// runner is the sprinkle-runner that runs changes in progress, with its
+	// trigger secret; empty means there is none. ci keeps what it reports.
+	runner, runnerSecret string
+	ci                   *ciStore
+	// grantSecret is the secret the runner checks run grants with. With it,
+	// the link to a run in the work-in-progress list opens the run page.
+	grantSecret string
+	proxy       *httputil.ReverseProxy
 }
 
 type cached struct {

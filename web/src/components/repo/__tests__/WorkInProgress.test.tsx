@@ -1,12 +1,27 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { Wip, WipDiff } from '../../../lib/schemas'
 
 let answer: { isLoading: boolean; data: Wip | null | undefined }
 // What the companion says about each change's diff, and which were asked for.
 let diffs: Record<string, WipDiff | null>
 let asked: string[]
+// Runs asked for, what the companion says to each, and list refreshes.
+let runs: string[]
+let runAnswer: string
+let refreshed: number
+vi.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({
+    invalidateQueries: async () => {
+      refreshed++
+    },
+  }),
+}))
 vi.mock('../../../lib/queries', () => ({
+  runWipCI: async (_repo: string, id: string) => {
+    runs.push(id)
+    return runAnswer
+  },
   useWip: () => answer,
   useWipDiff: (_repo: string, id: string) => {
     asked.push(id)
@@ -24,6 +39,9 @@ afterEach(cleanup)
 beforeEach(() => {
   diffs = {}
   asked = []
+  runs = []
+  runAnswer = ''
+  refreshed = 0
 })
 
 const stack = {
@@ -171,5 +189,91 @@ describe('WorkInProgress', () => {
     fireEvent.click(screen.getByRole('button', { name: /no description yet/ }))
     expect(screen.getByText(/touches no files/)).toBeTruthy()
     expect(screen.queryByTestId('patch')).toBeNull()
+  })
+
+  const diffOfSecond = (): WipDiff => ({
+    id: 'bbbbbbbb22222222',
+    description: 'wip: second step',
+    author: 'Bob',
+    when: 1798310000,
+    stats: { files: 1, additions: 1, deletions: 0 },
+    files: [{ name: 'a.go', additions: 1, deletions: 0, binary: false, status: 'modified' }],
+    patch: 'diff --git a/a.go b/a.go\n+x\n',
+  })
+  const withCI = (ci?: Wip['users'][0]['stacks'][0]['commits'][0]['ci'], on = true): Wip => ({
+    ci: on,
+    users: [
+      {
+        user: 'bob',
+        stacks: [{ ...stack, commits: [stack.commits[0], { ...stack.commits[1], ci }] }],
+        bookmarks: [],
+      },
+    ],
+  })
+
+  it('offers no CI where the server has no runner for changes in progress', () => {
+    answer = { isLoading: false, data: withCI(undefined, false) }
+    diffs['bbbbbbbb22222222'] = diffOfSecond()
+    render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /wip: second step/ }))
+    expect(screen.getByTestId('patch')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: /Run CI/ })).toBeNull()
+  })
+
+  it('runs CI on an open change and refreshes the list', async () => {
+    answer = { isLoading: false, data: withCI() }
+    diffs['bbbbbbbb22222222'] = diffOfSecond()
+    render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    // Nothing about CI on a closed row that has never been run.
+    expect(screen.queryByLabelText(/^CI /)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /wip: second step/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Run CI' }))
+    await waitFor(() => expect(refreshed).toBe(1))
+    expect(runs).toEqual(['bbbbbbbb22222222'])
+    expect(screen.queryByText(/did not take the run/)).toBeNull()
+  })
+
+  it('says why a run was not taken', async () => {
+    answer = { isLoading: false, data: withCI() }
+    diffs['bbbbbbbb22222222'] = diffOfSecond()
+    runAnswer = 'The CI runner did not take the run.'
+    render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /wip: second step/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Run CI' }))
+    expect(await screen.findByText('The CI runner did not take the run.')).toBeTruthy()
+  })
+
+  it('shows how the last run went, on the row and in the open change', () => {
+    answer = {
+      isLoading: false,
+      data: withCI({
+        state: 'failure',
+        description: 'act: workflows failed',
+        target_url: 'https://ci.example/runs/7',
+        updated_at: 1798310500,
+        by: 'alice',
+      }),
+    }
+    diffs['bbbbbbbb22222222'] = diffOfSecond()
+    render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    expect(screen.getByLabelText('CI failed')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /wip: second step/ }))
+    expect(screen.getByText(/act: workflows failed/).textContent).toContain('asked for by alice')
+    expect(screen.getByRole('link', { name: /details/ }).getAttribute('href')).toBe(
+      'https://ci.example/runs/7',
+    )
+    expect(screen.getByRole('button', { name: 'Run CI again' })).toHaveProperty('disabled', false)
+  })
+
+  it('does not offer a second run while one is under way', () => {
+    answer = {
+      isLoading: false,
+      data: withCI({ state: 'pending', description: 'queued', updated_at: 1798310500 }),
+    }
+    diffs['bbbbbbbb22222222'] = diffOfSecond()
+    render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    expect(screen.getByLabelText('CI running')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /wip: second step/ }))
+    expect(screen.getByRole('button', { name: 'Run CI' })).toHaveProperty('disabled', true)
   })
 })

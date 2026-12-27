@@ -261,7 +261,17 @@ export function useWip(repo: string) {
     queryKey: ['wip', repo],
     enabled: on,
     retry: false,
-    refetchInterval: 15000,
+    // Asked again sooner while a run of one of the changes is under way.
+    refetchInterval: (query) =>
+      query.state.data?.users.some((u) =>
+        u.stacks.some((s) =>
+          s.commits.some(
+            (c) => c.ci && isLive(c.ci.state, new Date(c.ci.updated_at * 1000).toISOString()),
+          ),
+        ),
+      )
+        ? 5000
+        : 15000,
     queryFn: async (): Promise<Wip | null> => {
       const headers: Record<string, string> = { Accept: 'application/json' }
       const token = getToken()
@@ -272,6 +282,28 @@ export function useWip(repo: string) {
       return wipSchema.parse(await res.json())
     },
   })
+}
+
+// runWipCI asks the companion to run CI on one change in progress. It
+// answers '' when the run was taken, and otherwise what to tell the reader.
+export async function runWipCI(repo: string, id: string): Promise<string> {
+  const headers: Record<string, string> = { Accept: 'application/json' }
+  const token = getToken()
+  if (token) headers.Authorization = `token ${token}`
+  const path = repo.split('/').map(encodeURIComponent).join('/')
+  let res: Response
+  try {
+    res = await fetch(`/jj/v1/repos/${path}/wip/${encodeURIComponent(id)}/ci`, {
+      method: 'POST',
+      headers,
+    })
+  } catch {
+    return 'The server could not be reached.'
+  }
+  if (res.ok) return ''
+  if (res.status === 409) return 'A run of this change is already under way.'
+  if (res.status === 502) return 'The CI runner did not take the run.'
+  return 'This change cannot be run right now.'
 }
 
 // useWipDiff reads one change in progress with its diff. It answers null

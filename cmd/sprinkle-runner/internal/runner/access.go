@@ -83,7 +83,9 @@ func cookieName(repo string) string {
 // anyoneCanRead asks the forge whether repo is readable with no credentials.
 // Anything but a clean 200 counts as no; a failed request is not remembered.
 func (a *Access) anyoneCanRead(ctx context.Context, repo string) bool {
-	if a.ForgeURL == "" {
+	// A work-in-progress scope is not a repository: nobody reads it
+	// without a grant.
+	if a.ForgeURL == "" || strings.Contains(repo, "#") {
 		return false
 	}
 	now := a.now()

@@ -36,6 +36,9 @@ func main() {
 	stateDir := flag.String("state", "", "directory for state and Git mirrors")
 	jj := flag.String("jj", "jj", "the jj build that has `jj server`")
 	public := flag.String("public-url", "", "address clients reach this service at")
+	runner := flag.String("runner", "", "sprinkle-runner address for CI on changes in progress, e.g. http://127.0.0.1:8977 (empty: off)")
+	runnerSecretFile := flag.String("runner-secret-file", "", "file holding that runner's trigger secret")
+	grantSecretFile := flag.String("grant-secret-file", "", "file holding that runner's -grant-secret, so links to runs of changes in progress open for people who may see them")
 	interval := flag.Duration("interval", 5*time.Second, "how often to sync")
 	flag.Parse()
 	if *forge == "" || *stateDir == "" || *upTokenFile == "" || *forgeTokenFile == "" {
@@ -45,7 +48,19 @@ func main() {
 	if *public == "" {
 		*public = "http://" + *listen
 	}
+	var runnerSecret string
+	if *runner != "" {
+		if *runnerSecretFile == "" {
+			log.Fatal("-runner needs -runner-secret-file")
+		}
+		runnerSecret = readToken(*runnerSecretFile)
+	}
+	var grantSecret string
+	if *grantSecretFile != "" {
+		grantSecret = readToken(*grantSecretFile)
+	}
 	s, err := companion.New(companion.Config{
+		Runner: *runner, RunnerSecret: runnerSecret, GrantSecret: grantSecret,
 		Forge: *forge, ForgeToken: readToken(*forgeTokenFile),
 		Upstream: *upstream, UpstreamToken: readToken(*upTokenFile),
 		StateDir: *stateDir, JJ: *jj, PublicURL: *public,

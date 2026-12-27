@@ -69,7 +69,11 @@ incus file push -q "$here/scripts/jj/jj-server.service" "$guest/etc/systemd/syst
 incus file push -q "$here/scripts/jj/sprinkle-jj.service" "$guest/etc/systemd/system/sprinkle-jj.service"
 incus exec "$guest" -- bash -c "
   set -e
+  # The file is rewritten, except for a SPRINKLE_JJ_CI_FLAGS line somebody
+  # added by hand (CI for changes in progress, docs/jj.md).
+  ci=\$(grep '^SPRINKLE_JJ_CI_FLAGS=' /etc/sprinkle-jj/sprinkle-jj.env 2>/dev/null || true)
   printf 'SPRINKLE_JJ_LISTEN=0.0.0.0:28081\nSPRINKLE_JJ_FORGE=%s\nSPRINKLE_JJ_PUBLIC_URL=%s\n' '$forge' '$public' > /etc/sprinkle-jj/sprinkle-jj.env
+  [ -z \"\$ci\" ] || printf '%s\n' \"\$ci\" >> /etc/sprinkle-jj/sprinkle-jj.env
   systemctl daemon-reload
   systemctl enable -q jj-server sprinkle-jj
   systemctl restart jj-server && sleep 1 && systemctl restart sprinkle-jj && sleep 1

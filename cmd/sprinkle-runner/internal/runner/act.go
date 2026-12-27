@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -40,6 +41,51 @@ type ActExecutor struct {
 	// share a Docker daemon must share this directory. Empty means
 	// TmpDir/locks, which covers this process only.
 	LockDir string
+	// JJURL is the base URL the jj companion answers under, normally the
+	// forge's own, and JJToken a forge token that may push to the repos
+	// being built. Both are needed to run a job whose Source is "jj".
+	JJURL, JJToken string
+}
+
+// bundleLimit bounds the bundle of a change in progress.
+const bundleLimit = 2 << 30
+
+// fetchBundle downloads the bundle of job's commit from the jj companion
+// into file.
+func (e *ActExecutor) fetchBundle(ctx context.Context, job Job, file string) error {
+	if e.JJURL == "" || e.JJToken == "" {
+		return errors.New("this runner is not set up for changes in progress (-api-url and a token)")
+	}
+	u := strings.TrimRight(e.JJURL, "/") + "/jj/v1/repos/" + job.Repo + "/wip/" + job.SHA + "/bundle"
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "token "+e.JJToken)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		// The error text of a failed request holds the URL, not the token.
+		return fmt.Errorf("fetch bundle: %w", err)
+	}
+	defer resp.Body.Close() //nolint:errcheck
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("fetch bundle: the jj companion answered %d", resp.StatusCode)
+	}
+	f, err := os.OpenFile(file, os.O_CREATE|os.O_WRONLY|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	n, err := io.Copy(f, io.LimitReader(resp.Body, bundleLimit+1))
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return fmt.Errorf("fetch bundle: %w", err)
+	}
+	if n > bundleLimit {
+		return errors.New("fetch bundle: larger than this runner accepts")
+	}
+	return nil
 }
 
 func (e *ActExecutor) cloneURL(repo string) (string, error) {
@@ -59,8 +105,10 @@ func (e *ActExecutor) cloneURL(repo string) (string, error) {
 }
 
 // checkoutWorkspace populates src with the repo at job.SHA, shallow where it
-// can be, and leaves a real ref behind for act to copy.
-func checkoutWorkspace(ctx context.Context, src, cloneURL string, job Job, logw io.Writer) error {
+// can be, and leaves a real ref behind for act to copy. A non-empty bundle
+// is a Git bundle file that holds the commit: it is used in place of the
+// fetch from origin.
+func checkoutWorkspace(ctx context.Context, src, cloneURL, bundle string, job Job, logw io.Writer) error {
 	git := func(args ...string) error {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir = src
@@ -79,7 +127,16 @@ func checkoutWorkspace(ctx context.Context, src, cloneURL string, job Job, logw 
 	// The pushed SHA is normally the advertised tip, so fetching it directly
 	// works and stays shallow. If a later push superseded it, fall back to
 	// fetching the ref with history and picking the SHA out of that.
-	if err := git("fetch", "-q", "--depth", "1", "origin", job.SHA); err != nil {
+	if bundle != "" {
+		// Whatever refs the bundle names land outside refs/heads, and the
+		// commit asked for has to be among what they bring.
+		if err := git("fetch", "-q", bundle, "+refs/*:refs/bundle/*"); err != nil {
+			return fmt.Errorf("git fetch from the bundle: %w", err)
+		}
+		if err := git("cat-file", "-e", job.SHA+"^{commit}"); err != nil {
+			return fmt.Errorf("the bundle does not hold %s", job.SHA)
+		}
+	} else if err := git("fetch", "-q", "--depth", "1", "origin", job.SHA); err != nil {
 		fmt.Fprintf(logw, "sprinkle-runner: direct SHA fetch failed, fetching %s\n", job.Ref)
 		if err := git("fetch", "-q", "--depth", "100", "origin", job.Ref); err != nil {
 			return fmt.Errorf("git fetch %s: %w", job.Ref, err)
@@ -157,7 +214,14 @@ func (e *ActExecutor) Execute(ctx context.Context, job Job, env RunEnv, logw io.
 		return 0, err
 	}
 
-	if err := checkoutWorkspace(ctx, src, cloneURL, job, logw); err != nil {
+	var bundle string
+	if job.Source == SourceJJ {
+		bundle = filepath.Join(work, "change.bundle")
+		if err := e.fetchBundle(ctx, job, bundle); err != nil {
+			return 0, err
+		}
+	}
+	if err := checkoutWorkspace(ctx, src, cloneURL, bundle, job, logw); err != nil {
 		return 0, err
 	}
 

@@ -505,6 +505,17 @@ export const runArtifactsSchema = z.object({
 
 // Work in progress in Jujutsu: what each user of the repository has that is
 // not on any branch yet. Served by the optional jj companion service.
+// The last CI run asked for on a change in progress. The companion keeps
+// it: the forge has no status for a commit that is on no branch.
+export const wipCISchema = z.object({
+  state: commitStatusStateSchema,
+  description: z.string().optional(),
+  target_url: z.string().optional(),
+  updated_at: z.number(),
+  by: z.string().optional(),
+})
+export type WipCI = z.infer<typeof wipCISchema>
+
 export const wipCommitSchema = z.object({
   id: z.string(),
   change_id: z.string(),
@@ -515,6 +526,7 @@ export const wipCommitSchema = z.object({
   empty: z.boolean().optional(),
   working_copy: z.array(z.string()).nullish(),
   bookmarks: z.array(z.string()).nullish(),
+  ci: wipCISchema.optional(),
 })
 export type WipCommit = z.infer<typeof wipCommitSchema>
 
@@ -536,7 +548,8 @@ export const wipUserSchema = z.object({
 })
 export type WipUser = z.infer<typeof wipUserSchema>
 
-export const wipSchema = z.object({ users: z.array(wipUserSchema) })
+// ci says whether this server can run a change in progress at all.
+export const wipSchema = z.object({ users: z.array(wipUserSchema), ci: z.boolean().optional() })
 export type Wip = z.infer<typeof wipSchema>
 
 // One change in progress with its diff against its parent. The stats, files

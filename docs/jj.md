@@ -147,5 +147,63 @@ jjs bookmark create my-feature -r @    # shows up on the forge as a branch
 You can clone any repository you may push to. There is no push command:
 moving a bookmark is the push.
 
+### CI on a change before it is on a branch (an experiment)
+
+With a [`sprinkle-runner`](../ci.md) next to the forge, the In progress tab
+gets a **Run CI** button on each open change. It runs the repository's
+workflows on that commit, as a push to a branch named `wip/<change ID>`,
+and the row shows ✓ or ✗ when it is done. Nothing is pushed anywhere: the
+branch exists only in the runner's checkout.
+
+The forge cannot do this by itself, because a change that is on no branch
+is not in its repository. So the companion does the three things the forge
+does for a pushed commit:
+
+| What | How |
+|---|---|
+| Start the run | `POST /jj/v1/repos/<repo>/wip/<commit>/ci` calls the runner's `/trigger` with `"source": "jj"` |
+| Hand over the commit | The runner fetches `GET …/wip/<commit>/bundle`, a Git bundle of the commit with its history, in place of cloning from the forge |
+| Keep the result | The runner posts its statuses to `POST …/wip/<commit>/status`; the work-in-progress list carries the last one for each commit |
+
+All three follow the rule of the tab itself: a forge token that may push to
+the repository. The runner uses the token it already posts statuses with,
+and reaches the companion through the forge's own address (`-api-url`), so
+the runner needs no new settings.
+
+Turn it on with three more flags on `sprinkle-jj`:
+
+```sh
+  -runner http://127.0.0.1:8977 \
+  -runner-secret-file /etc/sprinkle-jj/runner.secret \
+  -grant-secret-file /etc/sprinkle-jj/grant.secret
+```
+
+`runner.secret` is the runner's `-trigger-secret`, so the runner has to be
+started with one. `grant.secret` is its `-grant-secret`, and is optional:
+see below. With the systemd unit from `scripts/jj/`, put the flags in
+`/etc/sprinkle-jj/sprinkle-jj.env` as one line, `SPRINKLE_JJ_CI_FLAGS=…`;
+the install script keeps that line when it rewrites the file.
+
+**Who sees the run.** A run's log shows unpublished work, so the runner
+does not treat it like the repository's other runs. Being able to read the
+repository, or the repository being public, does not open it, and the run
+list leaves it out. It opens with a grant for the repository's
+work-in-progress scope, which only the companion makes, and only on the
+links it gives to people who may push. That is what `-grant-secret-file` is
+for. Without it the link is bare and the page says "not found", unless the
+runner runs with `-runs-public`.
+
+What to know before relying on it:
+
+- A run is of one commit. Rewrite the change and it is a new commit with no
+  result; run it again.
+- Workflows that only run on certain branches (`on: push: branches: [main]`)
+  do not run, the same as for any other branch called `wip/…`.
+- The bundle carries the whole history, so a big repository makes for a
+  slow start.
+- A runner that dies mid-run leaves "running" behind. After half an hour
+  the change can be run again.
+- Results are kept for the last 200 commits of a repository.
+
 The design notes, and the record of the experiment this grew out of, are
 in [design/jj-native-storage.md](design/jj-native-storage.md).

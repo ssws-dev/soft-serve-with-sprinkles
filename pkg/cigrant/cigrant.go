@@ -33,6 +33,14 @@ func mac(secret, repo string, exp int64) string {
 	return hex.EncodeToString(h.Sum(nil))
 }
 
+// WipScope is the name grants carry for the runs of a repository's changes in
+// progress: work that is on no branch, which only people who may push to
+// the repository see. A grant for the repository itself, which every reader
+// can get, does not open those runs. No repository has a "#" in its name.
+func WipScope(repo string) string {
+	return repo + "#wip"
+}
+
 // Mint returns a grant for repo that expires at exp. It returns "" when no
 // secret is configured, which is how grants are switched off.
 func Mint(secret, repo string, exp time.Time) string {

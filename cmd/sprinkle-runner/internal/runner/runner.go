@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"ssws.dev/soft/pkg/cigrant"
 )
 
 // Job is one push to build: a repo at a specific SHA.
@@ -23,6 +25,24 @@ type Job struct {
 	Repo string `json:"repo"`
 	Ref  string `json:"ref"`
 	SHA  string `json:"sha"`
+	// Source says where the commit comes from. Empty is the forge's
+	// repository. "jj" is a change in progress that is on no branch: the
+	// forge does not have it, so it is fetched from the jj companion as a
+	// bundle and its status is reported there (see docs/jj.md).
+	Source string `json:"source,omitempty"`
+}
+
+// SourceJJ is the Job.Source of a change in progress in Jujutsu.
+const SourceJJ = "jj"
+
+// Scope is the name a visitor needs access to in order to see the job's
+// run: the repository, or for a change in progress the repository's
+// work-in-progress scope, which a reader of the repository does not have.
+func (j Job) Scope() string {
+	if j.Source == SourceJJ {
+		return cigrant.WipScope(j.Repo)
+	}
+	return j.Repo
 }
 
 // EventPayload renders the synthetic GitHub push event handed to act, so
@@ -66,6 +86,9 @@ func (j Job) Validate() error {
 	}
 	if !strings.HasPrefix(j.Ref, "refs/") {
 		return fmt.Errorf("invalid ref %q", j.Ref)
+	}
+	if j.Source != "" && j.Source != SourceJJ {
+		return fmt.Errorf("invalid source %q", j.Source)
 	}
 	return nil
 }
@@ -508,9 +531,24 @@ func (r *Runner) RunResult(runID string) (*Result, bool) {
 // repository name, because "a__b" is both a/b and the repository a__b. ok is
 // false for a malformed ID and for a run with neither file.
 func (r *Runner) RunRepo(runID string) (string, bool) {
+	job, ok := r.runJob(runID)
+	return job.Repo, ok
+}
+
+// RunScope returns what a visitor needs access to in order to see a run:
+// see Job.Scope.
+func (r *Runner) RunScope(runID string) (string, bool) {
+	job, ok := r.runJob(runID)
+	if !ok {
+		return "", false
+	}
+	return job.Scope(), true
+}
+
+func (r *Runner) runJob(runID string) (Job, bool) {
 	parts := strings.Split(runID, "/")
 	if len(parts) != 2 || !runSegmentRe.MatchString(parts[0]) || !runSegmentRe.MatchString(parts[1]) {
-		return "", false
+		return Job{}, false
 	}
 	dir := filepath.Join(r.cfg.Workdir, "runs", parts[0], parts[1])
 	for _, name := range []string{"job.json", "result.json"} {
@@ -524,11 +562,11 @@ func (r *Runner) RunRepo(runID string) (string, bool) {
 		}
 		// A run dir only ever holds runs of the repository it is named for.
 		if repoDir(job.Repo) != parts[0] {
-			return "", false
+			return Job{}, false
 		}
-		return job.Repo, true
+		return job, true
 	}
-	return "", false
+	return Job{}, false
 }
 
 // ListRuns returns up to limit completed runs, newest first. Runs still in

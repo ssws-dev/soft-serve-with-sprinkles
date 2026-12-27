@@ -24,6 +24,8 @@ type wipCommit struct {
 	Empty       bool     `json:"empty,omitempty"`
 	WorkingCopy []string `json:"working_copy,omitempty"` // workspaces sitting on it
 	Bookmarks   []string `json:"bookmarks,omitempty"`
+	// CI is the last run of this commit that was asked for here, if any.
+	CI *ciStatus `json:"ci,omitempty"`
 }
 
 type wipStack struct {
@@ -90,9 +92,23 @@ func (s *Service) wip(w http.ResponseWriter, r *http.Request) {
 	for _, u := range names {
 		out = append(out, s.wipOf(repo, project, u, users[u], forge, tips))
 	}
+	if s.runner != "" {
+		runs := s.ci.of(repo)
+		for i := range out {
+			for j := range out[i].Stacks {
+				for k := range out[i].Stacks[j].Commits {
+					if st, ok := runs[out[i].Stacks[j].Commits[k].ID]; ok {
+						st.TargetURL = s.withGrant(st.TargetURL, repo)
+						out[i].Stacks[j].Commits[k].CI = &st
+					}
+				}
+			}
+		}
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")
-	_ = json.NewEncoder(w).Encode(map[string]any{"forge_repo": repo, "users": out})
+	// "ci" tells the page whether a change can be run here at all.
+	_ = json.NewEncoder(w).Encode(map[string]any{"forge_repo": repo, "users": out, "ci": s.runner != ""})
 }
 
 func (s *Service) wipOf(repo, project, user, jjRepo string, forge map[string]string, tips map[string][]string) wipUser {

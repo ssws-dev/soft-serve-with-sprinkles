@@ -11,7 +11,7 @@ ExecStart=/usr/local/bin/sprinkle-jj -listen ${SPRINKLE_JJ_LISTEN} \
   -upstream http://127.0.0.1:28080 -upstream-token-file /etc/sprinkle-jj/upstream.token \
   -forge ${SPRINKLE_JJ_FORGE} -forge-token-file /etc/sprinkle-jj/forge.token \
   -state /var/lib/sprinkle-jj/state -jj /usr/local/bin/jj-server-client \
-  -public-url ${SPRINKLE_JJ_PUBLIC_URL} -interval 5s
+  -public-url ${SPRINKLE_JJ_PUBLIC_URL} -interval 5s $SPRINKLE_JJ_CI_FLAGS
 Restart=on-failure
 NoNewPrivileges=yes
 ProtectSystem=strict

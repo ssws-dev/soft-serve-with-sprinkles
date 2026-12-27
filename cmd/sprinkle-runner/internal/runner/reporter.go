@@ -53,6 +53,12 @@ func (s *StatusReporter) Report(ctx context.Context, job Job, runID, state, desc
 
 	url := fmt.Sprintf("%s/api/v1/repos/%s/statuses/%s",
 		strings.TrimRight(s.APIURL, "/"), job.Repo, job.SHA)
+	if job.Source == SourceJJ {
+		// The forge keeps no status for a commit it does not have: the jj
+		// companion, reached through the forge, keeps this one.
+		url = fmt.Sprintf("%s/jj/v1/repos/%s/wip/%s/status",
+			strings.TrimRight(s.APIURL, "/"), job.Repo, job.SHA)
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		logger.Error("status report: build request", "err", err)
@@ -83,6 +89,11 @@ func (s *StatusReporter) Report(ctx context.Context, job Job, runID, state, desc
 // doubt (the forge cannot be asked, another run has reported since) is
 // false, so that recovery leaves the status alone.
 func (s *StatusReporter) StillPending(ctx context.Context, job Job, runID string) bool {
+	if job.Source == SourceJJ {
+		// The companion has nothing to ask: it lets a run that stays
+		// pending be asked for again after a while.
+		return false
+	}
 	url := fmt.Sprintf("%s/api/v1/repos/%s/statuses?sha=%s",
 		strings.TrimRight(s.APIURL, "/"), job.Repo, job.SHA)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)

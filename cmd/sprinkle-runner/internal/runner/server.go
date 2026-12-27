@@ -132,12 +132,12 @@ func (s *Server) handleTrigger(w http.ResponseWriter, r *http.Request) {
 // same 404. done means a response has already been written.
 func (s *Server) runFor(w http.ResponseWriter, r *http.Request, redirect bool) (runID string, done bool) {
 	runID = r.PathValue("repo") + "/" + r.PathValue("run")
-	repo, ok := s.Runner.RunRepo(runID)
+	scope, ok := s.Runner.RunScope(runID)
 	if !ok {
 		http.NotFound(w, r)
 		return "", true
 	}
-	ok, done = s.Access.Admit(w, r, repo, redirect)
+	ok, done = s.Access.Admit(w, r, scope, redirect)
 	if !ok {
 		http.NotFound(w, r)
 		return "", true
@@ -151,10 +151,13 @@ func (s *Server) handleRunList(w http.ResponseWriter, r *http.Request) {
 	var runs []RunInfo
 	allowed := map[string]bool{}
 	for _, run := range s.Runner.ListRuns(0) {
-		ok, seen := allowed[run.Repo]
+		// A run of a change in progress is listed only for those who may
+		// see the repository's work in progress.
+		scope := run.Scope()
+		ok, seen := allowed[scope]
 		if !seen {
-			ok = s.Access.Allowed(r, run.Repo)
-			allowed[run.Repo] = ok
+			ok = s.Access.Allowed(r, scope)
+			allowed[scope] = ok
 		}
 		if ok {
 			runs = append(runs, run)

@@ -130,6 +130,16 @@ func main() {
 		TmpDir:       filepath.Join(*workdir, "tmp"),
 		LockDir:      *lockDir,
 	}
+	// Changes in progress in Jujutsu come from the jj companion, which the
+	// forge passes through under its own address. The token has to be one
+	// that may push: the one statuses are posted with.
+	if *apiURL != "" {
+		exec.JJURL = *apiURL
+		exec.JJToken = *statusToken
+		if exec.JJToken == "" {
+			exec.JJToken = *cloneToken
+		}
+	}
 	var reporter runner.Reporter = runner.NopReporter{}
 	if *apiURL != "" {
 		token := *statusToken
