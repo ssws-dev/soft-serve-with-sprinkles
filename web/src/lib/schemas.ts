@@ -538,3 +538,19 @@ export type WipUser = z.infer<typeof wipUserSchema>
 
 export const wipSchema = z.object({ users: z.array(wipUserSchema) })
 export type Wip = z.infer<typeof wipSchema>
+
+// One change in progress with its diff against its parent. The stats, files
+// and patch fields are the ones the commit API gives, so the same viewer
+// shows them.
+export const wipDiffSchema = z.object({
+  id: z.string(),
+  change_id: z.string().optional(),
+  description: z.string(),
+  author: z.string(),
+  when: z.number(),
+  stats: z.object({ files: z.number(), additions: z.number(), deletions: z.number() }),
+  files: z.array(diffFileSchema),
+  patch: z.string(),
+  truncated: z.boolean().optional(),
+})
+export type WipDiff = z.infer<typeof wipDiffSchema>

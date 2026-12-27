@@ -17,8 +17,10 @@ import {
   reviewsSchema,
   wikiSchema,
   instanceMetaSchema,
+  wipDiffSchema,
   wipSchema,
   type Wip,
+  type WipDiff,
   landingSchema,
   epicsSchema,
   epicTimelineSchema,
@@ -268,6 +270,26 @@ export function useWip(repo: string) {
       const res = await fetch(`/jj/v1/repos/${path}/wip`, { headers })
       if (!res.ok) return null
       return wipSchema.parse(await res.json())
+    },
+  })
+}
+
+// useWipDiff reads one change in progress with its diff. It answers null
+// when the companion has no diff for it: the change is a few seconds old and
+// not copied over yet, or it is conflicted.
+export function useWipDiff(repo: string, id: string, enabled: boolean) {
+  return useQuery({
+    queryKey: ['wip-diff', repo, id],
+    enabled: enabled && repo.length > 0 && id.length > 0,
+    retry: false,
+    queryFn: async (): Promise<WipDiff | null> => {
+      const headers: Record<string, string> = { Accept: 'application/json' }
+      const token = getToken()
+      if (token) headers.Authorization = `token ${token}`
+      const path = repo.split('/').map(encodeURIComponent).join('/')
+      const res = await fetch(`/jj/v1/repos/${path}/wip/${encodeURIComponent(id)}`, { headers })
+      if (!res.ok) return null
+      return wipDiffSchema.parse(await res.json())
     },
   })
 }

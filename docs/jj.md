@@ -46,10 +46,16 @@ while the setting is on.
 On such a server, a repository that somebody uses through jj gets an **In
 progress** tab in the web UI: each person's stacks of changes that are on no
 branch yet, newest first, with the change being edited, conflicts, and the
-branch each stack starts from. The companion serves it
-(`/jj/v1/repos/<repo>/wip`) to people who may push to the repository, and
-the tab is absent for everyone else and for repositories nobody uses with
-jj.
+branch each stack starts from. Click a change to open it in place: the rest
+of its description, the files it touches and the diff against its parent.
+A change made a few seconds ago, or one with a conflict, has no diff to
+show.
+
+The companion serves the list (`/jj/v1/repos/<repo>/wip`) and each diff
+(`/jj/v1/repos/<repo>/wip/<commit>`) to people who may push to the
+repository, and the tab is absent for everyone else and for repositories
+nobody uses with jj. The diffs never touch the forge's own Git repository,
+so work in progress stays invisible to people who can only read it.
 
 With the setting absent, none of this exists: no routes, no HTTP/2 without
 TLS, nothing in the API.
