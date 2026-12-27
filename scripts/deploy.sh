@@ -139,7 +139,11 @@ ExecStart=/usr/local/bin/soft-sprinkles serve
 UNIT
 systemctl daemon-reload
 systemctl stop soft-serve
-tar czf "/root/soft-serve-backup-$TS.tar.gz" -C /var/lib soft-serve
+# .ssh is the service account's own SSH directory (the forge's host and client
+# keys are in ssh/, which is kept). It is left out so private keys there are
+# neither read nor copied into /root; a restore from this tarball does not
+# bring it back.
+tar czf "/root/soft-serve-backup-$TS.tar.gz" --anchored --exclude=soft-serve/.ssh -C /var/lib soft-serve
 echo "   backup: /root/soft-serve-backup-$TS.tar.gz"
 if [ "${HAVE_SKIN:-0}" = 1 ] && [ -f /tmp/soft-sprinkles-skin.tgz ]; then
   # Owner follows the data dir so the service can read the files whoever
