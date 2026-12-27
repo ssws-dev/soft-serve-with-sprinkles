@@ -195,8 +195,9 @@ runner runs with `-runs-public`.
 
 What to know before relying on it:
 
-- A run is of one commit. Rewrite the change and it is a new commit with no
-  result; run it again.
+- A run is of one commit. Rewrite the change and it is a new commit that has
+  not been run. The row then shows the earlier version's result, dimmed, and
+  says which commit it was; run it again, or let it run by itself (below).
 - Workflows that only run on certain branches (`on: push: branches: [main]`)
   do not run, the same as for any other branch called `wip/…`.
 - The bundle carries the whole history, so a big repository makes for a
@@ -204,6 +205,70 @@ What to know before relying on it:
 - A runner that dies mid-run leaves "running" behind. After half an hour
   the change can be run again.
 - Results are kept for the last 200 commits of a repository.
+
+### A preview of a site, per change (an experiment)
+
+For a repository that builds a website, a run of a change can leave a
+preview behind: the built site, served by the runner, with a link on the
+change in the In progress tab. The link belongs to the change, not the
+commit, so it is still there after an amend or a rebase, marked "of an
+earlier version" until the new version has been built.
+
+The workflow builds the site and uploads the output as an artifact named
+`preview`:
+
+```yaml
+      - run: pnpm exec vite build --base=./
+      - uses: actions/upload-artifact@v4
+        with:
+          name: preview
+          path: dist
+```
+
+The runner needs `-artifacts`. Nothing else is configured: a run of a
+change in progress that uploaded `preview` says so in its report, and the
+companion puts **preview ↗** and **Copy link to share** on the change.
+
+**The link is the key.** It looks like
+`https://<runner>/preview/<repo>/<run>/<grant>/`. The grant in it opens that
+one run's preview and nothing else: not the log, not the other artifacts,
+not another run. Anyone who has the link and can reach the runner can open
+the preview, with no account, until the grant runs out a day after the list
+was last read. So the link in the tab is also the one to send to somebody.
+It needs `-grant-secret-file`; without it there is no link.
+
+**What the site has to put up with:**
+
+- It is served below a path, not at the root of a host. Links that start
+  with `/` point outside the preview. Build with relative links (Vite:
+  `--base=./`; most generators have the same switch).
+- Its pages run in an origin of their own (a `sandbox` policy without
+  `allow-same-origin`). Scripts, styles, fonts and `fetch` of the site's own
+  files work. Cookies, `localStorage` and service workers do not. That is
+  the price of rendering what a workflow uploaded next to the run logs: a
+  script in a preview cannot read them.
+- A page's address includes the grant. An analytics script in the page
+  reports that address to wherever it reports. Leave it out of the preview
+  build.
+- One file can be at most 64 MB. A missing page gets the site's own
+  `404.html` if it has one.
+- The preview goes when the runner prunes the run (`-keep`, 20 runs a
+  repository by default).
+
+**Running by itself.** A preview nobody has to ask for is more useful than
+one behind a button, so a repository can have its changes run without being
+asked. The checkbox at the top of the In progress tab switches it on for
+that repository (`POST /jj/v1/repos/<repo>/wip/auto` with `{"on": true}`),
+for anyone who may push. From then on the companion starts a run for the
+newest change of each stack once it
+
+- has a description and is not empty or conflicted,
+- has been left alone for a minute, and
+- was written after the switch was turned on, and has not been run.
+
+Each version is run once. Lower changes of a stack are not run by
+themselves; the button still works on them. If the runner cannot be
+reached, the companion tries that version again five minutes later.
 
 The design notes, and the record of the experiment this grew out of, are
 in [design/jj-native-storage.md](design/jj-native-storage.md).

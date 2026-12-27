@@ -68,7 +68,15 @@ type Service struct {
 	// grantSecret is the secret the runner checks run grants with. With it,
 	// the link to a run in the work-in-progress list opens the run page.
 	grantSecret string
-	proxy       *httputil.ReverseProxy
+	// auto is which repositories run their changes in progress without
+	// being asked, and tried when each commit was last asked for that way.
+	auto  *autoStore
+	tried map[string]time.Time // only touched by the sync loop
+	// now is the clock, and autoQuiet how long a change has to have been
+	// left alone before it is run by itself; tests set both.
+	now       func() time.Time
+	autoQuiet time.Duration
+	proxy     *httputil.ReverseProxy
 }
 
 type cached struct {

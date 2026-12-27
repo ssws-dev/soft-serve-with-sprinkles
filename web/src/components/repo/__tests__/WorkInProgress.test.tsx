@@ -10,6 +10,9 @@ let asked: string[]
 let runs: string[]
 let runAnswer: string
 let refreshed: number
+// What the switch for running by itself was set to, and the answer to that.
+let switched: boolean[]
+let switchAnswer: string
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({
     invalidateQueries: async () => {
@@ -21,6 +24,10 @@ vi.mock('../../../lib/queries', () => ({
   runWipCI: async (_repo: string, id: string) => {
     runs.push(id)
     return runAnswer
+  },
+  setWipAuto: async (_repo: string, on: boolean) => {
+    switched.push(on)
+    return switchAnswer
   },
   useWip: () => answer,
   useWipDiff: (_repo: string, id: string) => {
@@ -42,6 +49,8 @@ beforeEach(() => {
   runs = []
   runAnswer = ''
   refreshed = 0
+  switched = []
+  switchAnswer = ''
 })
 
 const stack = {
@@ -275,5 +284,135 @@ describe('WorkInProgress', () => {
     expect(screen.getByLabelText('CI running')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: /wip: second step/ }))
     expect(screen.getByRole('button', { name: 'Run CI' })).toHaveProperty('disabled', true)
+  })
+
+  it('says when the run shown was of an earlier version of the change', () => {
+    answer = {
+      isLoading: false,
+      data: withCI({
+        state: 'success',
+        updated_at: 1798310500,
+        by: 'auto',
+        commit: 'cccccccc33333333',
+      }),
+    }
+    diffs['bbbbbbbb22222222'] = diffOfSecond()
+    render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    expect(screen.getByLabelText('CI passed for an earlier version')).toBeTruthy()
+    expect(screen.queryByLabelText('CI passed')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: /wip: second step/ }))
+    const line = screen.getByText(/CI passed for an earlier version/).textContent ?? ''
+    expect(line).toContain('(ccccccc)')
+    expect(line).toContain('run by itself')
+    // This version has not been run: the button asks for a first run.
+    expect(screen.getByRole('button', { name: 'Run CI' })).toHaveProperty('disabled', false)
+    expect(screen.queryByRole('button', { name: 'Run CI again' })).toBeNull()
+  })
+
+  it('lets this version be run while an earlier one is still running', () => {
+    answer = {
+      isLoading: false,
+      data: withCI({ state: 'pending', updated_at: 1798310500, commit: 'cccccccc33333333' }),
+    }
+    diffs['bbbbbbbb22222222'] = diffOfSecond()
+    render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /wip: second step/ }))
+    expect(screen.getByRole('button', { name: 'Run CI' })).toHaveProperty('disabled', false)
+  })
+
+  const withPreview = (current: boolean): Wip => {
+    const data = withCI({ state: 'success', updated_at: 1798310500 })
+    data.users[0].stacks[0].commits[1].preview = {
+      url: 'https://ci.example/preview/team__app/r1/1798400000.abc/',
+      commit: current ? 'bbbbbbbb22222222' : 'cccccccc33333333',
+      current,
+      updated_at: 1798310500,
+      expires: 1798400000,
+    }
+    return data
+  }
+
+  it('links to the preview a run built and copies the link to share', async () => {
+    answer = { isLoading: false, data: withPreview(true) }
+    diffs['bbbbbbbb22222222'] = diffOfSecond()
+    const copied: string[] = []
+    Object.assign(navigator, {
+      clipboard: {
+        writeText: async (text: string) => {
+          copied.push(text)
+        },
+      },
+    })
+    render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    // The closed row says there is one.
+    expect(
+      within(screen.getByRole('button', { name: /wip: second step/ })).getByText('preview'),
+    ).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /wip: second step/ }))
+    const link = screen.getByRole('link', { name: /preview/ })
+    expect(link.getAttribute('href')).toBe(
+      'https://ci.example/preview/team__app/r1/1798400000.abc/',
+    )
+    expect(link.getAttribute('rel')).toBe('noreferrer')
+    expect(screen.queryByText(/of an earlier version/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy link to share' }))
+    expect(await screen.findByRole('button', { name: 'Link copied' })).toBeTruthy()
+    expect(copied).toEqual(['https://ci.example/preview/team__app/r1/1798400000.abc/'])
+  })
+
+  it('says when the preview is of an earlier version', () => {
+    answer = { isLoading: false, data: withPreview(false) }
+    diffs['bbbbbbbb22222222'] = diffOfSecond()
+    render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /wip: second step/ }))
+    expect(screen.getByText('of an earlier version (ccccccc)')).toBeTruthy()
+  })
+
+  it('shows no preview for a change that has none', () => {
+    answer = { isLoading: false, data: withCI({ state: 'success', updated_at: 1798310500 }) }
+    diffs['bbbbbbbb22222222'] = diffOfSecond()
+    render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    fireEvent.click(screen.getByRole('button', { name: /wip: second step/ }))
+    expect(screen.queryByRole('link', { name: /preview/ })).toBeNull()
+    expect(screen.queryByRole('button', { name: /Copy link/ })).toBeNull()
+  })
+
+  it('switches running by itself on and off for the repository', async () => {
+    answer = { isLoading: false, data: withCI() }
+    const view = render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    const box = screen.getByRole('checkbox', { name: /Run CI by itself/ })
+    expect(box).toHaveProperty('checked', false)
+    fireEvent.click(box)
+    await waitFor(() => expect(refreshed).toBe(1))
+    expect(switched).toEqual([true])
+    answer = { isLoading: false, data: { ...withCI(), auto: true } }
+    view.rerender(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    expect(screen.getByRole('checkbox', { name: /Run CI by itself/ })).toHaveProperty(
+      'checked',
+      true,
+    )
+    fireEvent.click(screen.getByRole('checkbox', { name: /Run CI by itself/ }))
+    await waitFor(() => expect(switched).toEqual([true, false]))
+  })
+
+  it('says when the switch could not be changed, and has none without a runner', async () => {
+    answer = { isLoading: false, data: withCI() }
+    switchAnswer = 'That could not be changed right now.'
+    const view = render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    fireEvent.click(screen.getByRole('checkbox', { name: /Run CI by itself/ }))
+    expect(await screen.findByText('That could not be changed right now.')).toBeTruthy()
+    answer = { isLoading: false, data: withCI(undefined, false) }
+    view.rerender(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    expect(screen.queryByRole('checkbox')).toBeNull()
+  })
+
+  it('keeps the switch when nothing is in progress', () => {
+    answer = { isLoading: false, data: { users: [], ci: true, auto: true } }
+    render(<WorkInProgress repo="team/app" onOpenCommit={() => {}} />)
+    expect(screen.getByRole('checkbox', { name: /Run CI by itself/ })).toHaveProperty(
+      'checked',
+      true,
+    )
+    expect(screen.getByText(/Nothing in progress/)).toBeTruthy()
   })
 })

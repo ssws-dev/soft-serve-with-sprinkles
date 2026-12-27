@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { runWipCI, useWip, useWipDiff } from '../../lib/queries'
+import { runWipCI, setWipAuto, useWip, useWipDiff } from '../../lib/queries'
 import type { WipCI, WipCommit, WipStack, WipUser } from '../../lib/schemas'
 import { cx, Empty, relativeTime, Spinner } from '../ui'
 import DiffView from '../DiffView'
@@ -11,6 +11,8 @@ import { ChangeId } from './ChangeId'
 // A change opens in place to show what it does.
 // Where the companion has a CI runner, a change can be run from here before
 // it is on any branch, and shows how its last run went.
+// A run that built a site and uploaded it as "preview" gives the change a
+// preview link, which stays with the change when it is rewritten.
 // It is there only on a server with the jj companion service, for a
 // repository somebody has used with jj, and for people who may push to it.
 export default function WorkInProgress({
@@ -24,20 +26,51 @@ export default function WorkInProgress({
   if (query.isLoading) return <Spinner />
   const users = query.data?.users ?? []
   const busy = users.filter((u) => u.stacks.length > 0 || u.bookmarks.length > 0 || u.settling)
+  const canRun = query.data?.ci === true
   if (busy.length === 0) {
-    return <Empty>Nothing in progress: everything in Jujutsu is on a branch.</Empty>
+    return (
+      <div className="space-y-4">
+        {canRun && <AutoRun repo={repo} on={query.data?.auto === true} />}
+        <Empty>Nothing in progress: everything in Jujutsu is on a branch.</Empty>
+      </div>
+    )
   }
   return (
     <div className="space-y-6">
+      {canRun && <AutoRun repo={repo} on={query.data?.auto === true} />}
       {busy.map((u) => (
-        <UserWork
-          key={u.user}
-          repo={repo}
-          user={u}
-          canRun={query.data?.ci === true}
-          onOpenCommit={onOpenCommit}
-        />
+        <UserWork key={u.user} repo={repo} user={u} canRun={canRun} onOpenCommit={onOpenCommit} />
       ))}
+    </div>
+  )
+}
+
+// AutoRun is the repository's switch for running changes without being
+// asked: the newest change of a stack, once it has a description and has
+// been left alone for a minute.
+function AutoRun({ repo, on }: { repo: string; on: boolean }) {
+  const client = useQueryClient()
+  const [busy, setBusy] = useState(false)
+  const [problem, setProblem] = useState('')
+  const change = async (next: boolean) => {
+    setBusy(true)
+    setProblem(await setWipAuto(repo, next))
+    setBusy(false)
+    await client.invalidateQueries({ queryKey: ['wip', repo] })
+  }
+  return (
+    <div className="flex flex-wrap items-center gap-3 text-xs text-neutral-500">
+      <label className="flex items-center gap-2">
+        <input
+          type="checkbox"
+          checked={on}
+          disabled={busy}
+          onChange={(e) => void change(e.target.checked)}
+        />
+        Run CI by itself on the newest change of a stack, once it has a description and has been
+        left alone for a minute
+      </label>
+      {problem && <span className="text-red-600">{problem}</span>}
     </div>
   )
 }
@@ -151,6 +184,12 @@ const CI_GLYPHS: Record<WipCI['state'], { glyph: string; className: string; labe
   pending: { glyph: '●', className: 'text-amber-500', label: 'running' },
 }
 
+// ciLabel says how the run went, and whose it was when the version shown
+// has not been run itself.
+function ciLabel(ci: WipCI): string {
+  return `CI ${CI_GLYPHS[ci.state].label}${ci.commit ? ' for an earlier version' : ''}`
+}
+
 function CommitRow({
   repo,
   commit: c,
@@ -194,13 +233,18 @@ function CommitRow({
           )}
           {c.ci && (
             <span
-              title={`CI ${CI_GLYPHS[c.ci.state].label}`}
-              aria-label={`CI ${CI_GLYPHS[c.ci.state].label}`}
-              className={cx('text-sm font-bold', CI_GLYPHS[c.ci.state].className)}
+              title={ciLabel(c.ci)}
+              aria-label={ciLabel(c.ci)}
+              className={cx(
+                'text-sm font-bold',
+                CI_GLYPHS[c.ci.state].className,
+                c.ci.commit && 'opacity-40',
+              )}
             >
               {CI_GLYPHS[c.ci.state].glyph}
             </span>
           )}
+          {c.preview && <span className="text-neutral-500">preview</span>}
           {c.conflict && <span className="text-red-600">conflict</span>}
           {c.empty && <span className="text-neutral-400">empty</span>}
           {bookmarks.map((b) => (
@@ -229,7 +273,18 @@ function ChangeCI({ repo, commit }: { repo: string; commit: WipCommit }) {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const ci = commit.ci
-  const running = ci?.state === 'pending'
+  const running = ci?.state === 'pending' && !ci.commit
+  const preview = commit.preview
+  const [copied, setCopied] = useState(false)
+  const copy = async () => {
+    if (!preview) return
+    try {
+      await navigator.clipboard.writeText(preview.url)
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
+  }
   const run = async () => {
     setBusy(true)
     setProblem(await runWipCI(repo, commit.id))
@@ -244,16 +299,17 @@ function ChangeCI({ repo, commit }: { repo: string; commit: WipCommit }) {
         onClick={run}
         className="rounded border border-black/10 bg-white px-2.5 py-1 font-medium text-neutral-700 hover:bg-neutral-50 disabled:opacity-50"
       >
-        {ci && !running ? 'Run CI again' : 'Run CI'}
+        {ci && !running && !ci.commit ? 'Run CI again' : 'Run CI'}
       </button>
       {ci && (
         <span>
           <span className={cx('font-bold', CI_GLYPHS[ci.state].className)}>
             {CI_GLYPHS[ci.state].glyph}
           </span>{' '}
-          CI {CI_GLYPHS[ci.state].label}
+          {ciLabel(ci)}
+          {ci.commit && <> ({ci.commit.slice(0, 7)})</>}
           {ci.description && <> — {ci.description}</>}
-          {ci.by && <>, asked for by {ci.by}</>},{' '}
+          {ci.by && <>, {ci.by === 'auto' ? 'run by itself' : `asked for by ${ci.by}`}</>},{' '}
           {relativeTime(new Date(ci.updated_at * 1000).toISOString())}
           {ci.target_url && (
             <>
@@ -268,6 +324,29 @@ function ChangeCI({ repo, commit }: { repo: string; commit: WipCommit }) {
               </a>
             </>
           )}
+        </span>
+      )}
+      {preview && (
+        <span className="flex flex-wrap items-center gap-2">
+          <a
+            href={preview.url}
+            target="_blank"
+            rel="noreferrer"
+            className="font-medium text-raspberry hover:underline"
+          >
+            preview ↗
+          </a>
+          {!preview.current && <span>of an earlier version ({preview.commit.slice(0, 7)})</span>}
+          <button
+            type="button"
+            onClick={() => void copy()}
+            title={`Anyone with this link can open the preview until ${new Date(
+              preview.expires * 1000,
+            ).toLocaleString()}`}
+            className="rounded border border-black/10 bg-white px-2 py-0.5 text-neutral-600 hover:bg-neutral-50"
+          >
+            {copied ? 'Link copied' : 'Copy link to share'}
+          </button>
         </span>
       )}
       {problem && <span className="text-red-600">{problem}</span>}

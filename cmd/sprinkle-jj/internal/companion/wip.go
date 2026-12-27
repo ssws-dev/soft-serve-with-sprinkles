@@ -24,8 +24,24 @@ type wipCommit struct {
 	Empty       bool     `json:"empty,omitempty"`
 	WorkingCopy []string `json:"working_copy,omitempty"` // workspaces sitting on it
 	Bookmarks   []string `json:"bookmarks,omitempty"`
-	// CI is the last run of this commit that was asked for here, if any.
+	// CI is the last run of this commit that was asked for here, if any;
+	// failing that, the last run of an earlier version of the change, which
+	// then names the commit it ran.
 	CI *ciStatus `json:"ci,omitempty"`
+	// Preview is the newest site a run of this change built.
+	Preview *wipPreview `json:"preview,omitempty"`
+	// committed is when this version of the change was written.
+	committed int64
+}
+
+type wipPreview struct {
+	// URL opens the preview for whoever has it, until the grant in it runs
+	// out: it is the link to look at and the link to send to somebody.
+	URL       string `json:"url"`
+	Commit    string `json:"commit"`     // the version that was built
+	Current   bool   `json:"current"`    // whether that is this commit
+	UpdatedAt int64  `json:"updated_at"` // seconds since the epoch
+	Expires   int64  `json:"expires"`    // when the link stops working
 }
 
 type wipStack struct {
@@ -78,6 +94,20 @@ func (s *Service) wip(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, `{"error":"not found"}`, http.StatusNotFound)
 		return
 	}
+	out := s.wipUsers(repo, project, users)
+	if s.runner != "" {
+		s.withRuns(repo, out)
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	// "ci" tells the page whether a change can be run here at all, and
+	// "auto" whether this repository's changes are run without being asked.
+	_ = json.NewEncoder(w).Encode(map[string]any{"forge_repo": repo, "users": out, "ci": s.runner != "",
+		"auto": s.runner != "" && s.auto.get(repo).On})
+}
+
+// wipUsers lists the work in progress of every user of a repository.
+func (s *Service) wipUsers(repo, project string, users map[string]string) []wipUser {
 	forge := s.branches(repo)
 	tips := map[string][]string{}
 	for name, id := range forge {
@@ -92,23 +122,66 @@ func (s *Service) wip(w http.ResponseWriter, r *http.Request) {
 	for _, u := range names {
 		out = append(out, s.wipOf(repo, project, u, users[u], forge, tips))
 	}
-	if s.runner != "" {
-		runs := s.ci.of(repo)
-		for i := range out {
-			for j := range out[i].Stacks {
-				for k := range out[i].Stacks[j].Commits {
-					if st, ok := runs[out[i].Stacks[j].Commits[k].ID]; ok {
-						st.TargetURL = s.withGrant(st.TargetURL, repo)
-						out[i].Stacks[j].Commits[k].CI = &st
+	return out
+}
+
+// withRuns puts each commit's run and its change's newest preview on the
+// list. The caller has been allowed to see the work, so the links carry
+// what opens them.
+func (s *Service) withRuns(repo string, users []wipUser) {
+	runs := s.ci.of(repo)
+	type of struct {
+		commit string
+		st     ciStatus
+	}
+	latest, built := map[string]of{}, map[string]of{} // by change
+	for id, st := range runs {
+		if st.ChangeID == "" {
+			continue
+		}
+		if cur, ok := latest[st.ChangeID]; !ok || st.UpdatedAt > cur.st.UpdatedAt {
+			latest[st.ChangeID] = of{id, st}
+		}
+		if st.Preview != "" {
+			if cur, ok := built[st.ChangeID]; !ok || st.UpdatedAt > cur.st.UpdatedAt {
+				built[st.ChangeID] = of{id, st}
+			}
+		}
+	}
+	for i := range users {
+		for j := range users[i].Stacks {
+			for k := range users[i].Stacks[j].Commits {
+				c := &users[i].Stacks[j].Commits[k]
+				st, ok := runs[c.ID]
+				if !ok {
+					var earlier of
+					if earlier, ok = latest[c.ChangeID]; ok {
+						st = earlier.st
+						st.Commit = earlier.commit
+					}
+				}
+				if ok {
+					st.TargetURL = s.withGrant(st.TargetURL, repo)
+					st.Preview = ""
+					c.CI = &st
+				}
+				// The newest build of the change, and this commit's own when
+				// it is no older (two reports can share a second).
+				b, ok := built[c.ChangeID]
+				if own, ran := runs[c.ID]; ran && own.Preview != "" && (!ok || c.ChangeID == "" || own.UpdatedAt >= b.st.UpdatedAt) {
+					b, ok = of{c.ID, own}, true
+				} else if c.ChangeID == "" {
+					ok = false
+				}
+				if ok {
+					if link, exp := s.previewLink(b.st.Preview); link != "" {
+						c.Preview = &wipPreview{URL: link, Commit: b.commit, Current: b.commit == c.ID,
+							UpdatedAt: b.st.UpdatedAt, Expires: exp.Unix()}
 					}
 				}
 			}
 		}
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	// "ci" tells the page whether a change can be run here at all.
-	_ = json.NewEncoder(w).Encode(map[string]any{"forge_repo": repo, "users": out, "ci": s.runner != ""})
 }
 
 func (s *Service) wipOf(repo, project, user, jjRepo string, forge map[string]string, tips map[string][]string) wipUser {
@@ -206,7 +279,8 @@ func (s *Service) wipOf(repo, project, user, jjRepo string, forge map[string]str
 			}
 			wc := wipCommit{ID: id, ChangeID: bridge.ChangeID(c.ChangeId), Author: c.GetAuthor().GetName(),
 				When: c.GetAuthor().GetTimestamp().GetMillisSinceEpoch() / 1000, Conflict: len(c.RootTreeId) > 1,
-				WorkingCopy: at[id], Bookmarks: marks[id]}
+				WorkingCopy: at[id], Bookmarks: marks[id],
+				committed: c.GetCommitter().GetTimestamp().GetMillisSinceEpoch() / 1000}
 			wc.Subject, _, _ = strings.Cut(c.Description, "\n")
 			if len(c.RootTreeId) == 1 && len(c.ParentCommitIds) == 1 {
 				if p := read(hex.EncodeToString(c.ParentCommitIds[0])); p != nil && len(p.RootTreeId) == 1 {

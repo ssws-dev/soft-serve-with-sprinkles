@@ -438,6 +438,11 @@ makes a red visual-regression or e2e run debuggable from the browser
   time.
 - They are served as attachments with `nosniff`, never rendered inline, and
   are shown to whoever may see the run (below). Don't upload secrets.
+- The one exception is an artifact named `preview` on a run of a jj change
+  in progress: the runner serves the files in it as a site, at
+  `/preview/{repo}/{run}/{grant}/`, to whoever holds a grant for that one
+  preview, in a sandboxed origin of its own. See
+  [docs/jj.md](docs/jj.md), "A preview of a site, per change".
 - act's server listens on the host for the length of the run and takes
   uploads without auth. `-artifact-addr` (`SPRINKLE_ARTIFACT_ADDR`) pins the
   address it binds and advertises to job containers, e.g. the Docker bridge

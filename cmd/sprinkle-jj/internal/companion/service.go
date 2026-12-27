@@ -100,6 +100,8 @@ func New(cfg Config) (*Service, error) {
 	s.runner, s.runnerSecret = strings.TrimSuffix(cfg.Runner, "/"), cfg.RunnerSecret
 	s.ci = newCIStore(cfg.StateDir)
 	s.grantSecret = cfg.GrantSecret
+	s.auto, s.tried = newAutoStore(cfg.StateDir), map[string]time.Time{}
+	s.now, s.autoQuiet = time.Now, autoQuietDefault
 	conn, err := grpc.NewClient(u.Host, grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultCallOptions(grpc.MaxCallRecvMsgSize(64<<20)))
 	if err != nil {
@@ -133,6 +135,8 @@ func (s *Service) Handler() http.Handler {
 		switch {
 		case strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc"):
 			s.grpc(w, r)
+		case wipAutoPathRe.MatchString(r.URL.Path):
+			s.wipAuto(w, r, wipAutoPathRe.FindStringSubmatch(r.URL.Path)[1])
 		case wipCIPathRe.MatchString(r.URL.Path):
 			m := wipCIPathRe.FindStringSubmatch(r.URL.Path)
 			s.wipCI(w, r, m[1], m[2], m[3])

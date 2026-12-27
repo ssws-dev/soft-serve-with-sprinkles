@@ -10,8 +10,14 @@ import (
 	"ssws.dev/soft/cmd/sprinkle-jj/internal/bridge"
 )
 
-// Tick runs one round of the sync, for every user of every repository.
+// Tick runs one round of the sync, for every user of every repository, and
+// then starts the runs that repositories have asked to have started for them.
 func (s *Service) Tick() {
+	s.sync()
+	s.autoRun()
+}
+
+func (s *Service) sync() {
 	s.work.Lock()
 	defer s.work.Unlock()
 	type job struct {

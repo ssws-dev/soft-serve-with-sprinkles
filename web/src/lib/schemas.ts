@@ -513,8 +513,22 @@ export const wipCISchema = z.object({
   target_url: z.string().optional(),
   updated_at: z.number(),
   by: z.string().optional(),
+  // Set when the run was of an earlier version of the change: the commit
+  // that was run. The version shown has not been run itself.
+  commit: z.string().optional(),
 })
 export type WipCI = z.infer<typeof wipCISchema>
+
+// The newest site a run of the change built. The address opens for whoever
+// has it until it expires, so it is also the link to send somebody.
+export const wipPreviewSchema = z.object({
+  url: z.string(),
+  commit: z.string(),
+  current: z.boolean(),
+  updated_at: z.number(),
+  expires: z.number(),
+})
+export type WipPreview = z.infer<typeof wipPreviewSchema>
 
 export const wipCommitSchema = z.object({
   id: z.string(),
@@ -527,6 +541,7 @@ export const wipCommitSchema = z.object({
   working_copy: z.array(z.string()).nullish(),
   bookmarks: z.array(z.string()).nullish(),
   ci: wipCISchema.optional(),
+  preview: wipPreviewSchema.optional(),
 })
 export type WipCommit = z.infer<typeof wipCommitSchema>
 
@@ -549,7 +564,12 @@ export const wipUserSchema = z.object({
 export type WipUser = z.infer<typeof wipUserSchema>
 
 // ci says whether this server can run a change in progress at all.
-export const wipSchema = z.object({ users: z.array(wipUserSchema), ci: z.boolean().optional() })
+export const wipSchema = z.object({
+  users: z.array(wipUserSchema),
+  ci: z.boolean().optional(),
+  // Whether this repository's changes are run without anybody asking.
+  auto: z.boolean().optional(),
+})
 export type Wip = z.infer<typeof wipSchema>
 
 // One change in progress with its diff against its parent. The stats, files

@@ -41,6 +41,14 @@ func WipScope(repo string) string {
 	return repo + "#wip"
 }
 
+// PreviewScope is the name grants carry for the preview of one run: the site
+// its workflows built, which the runner serves as pages. Such a grant opens
+// that preview and nothing else, so it can be sent to somebody who has no
+// account on the forge. runID is the runner's "<repo dir>/<run>".
+func PreviewScope(runID string) string {
+	return runID + "#preview"
+}
+
 // Mint returns a grant for repo that expires at exp. It returns "" when no
 // secret is configured, which is how grants are switched off.
 func Mint(secret, repo string, exp time.Time) string {

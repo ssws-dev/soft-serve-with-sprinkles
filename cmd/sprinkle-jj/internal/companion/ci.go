@@ -2,6 +2,7 @@ package companion
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log"
@@ -38,7 +39,17 @@ type ciStatus struct {
 	Description string `json:"description,omitempty"`
 	TargetURL   string `json:"target_url,omitempty"`
 	UpdatedAt   int64  `json:"updated_at"`   // seconds since the epoch
-	By          string `json:"by,omitempty"` // who asked for the run
+	By          string `json:"by,omitempty"` // who asked for the run; "auto" for a run nobody asked for
+	// ChangeID is the change the commit was a version of. A rewritten
+	// change is a new commit: this is what ties its earlier runs to it.
+	ChangeID string `json:"change_id,omitempty"`
+	// Preview is where the runner serves the site this run built, if it
+	// built one: an address that opens only with a preview grant after it.
+	// It is kept bare and never sent out as it is (see preview.go).
+	Preview string `json:"preview,omitempty"`
+	// Commit is set, in an answer only, on a result shown for a later
+	// version of the change than the one that was run.
+	Commit string `json:"commit,omitempty"`
 }
 
 // ciKeep is how many results are kept for one forge repository.
@@ -88,8 +99,13 @@ func (c *ciStore) put(repo, id string, st ciStatus) {
 	if c.m[repo] == nil {
 		c.m[repo] = map[string]ciStatus{}
 	}
-	if old, ok := c.m[repo][id]; ok && st.By == "" {
-		st.By = old.By
+	if old, ok := c.m[repo][id]; ok {
+		if st.By == "" {
+			st.By = old.By
+		}
+		if st.ChangeID == "" {
+			st.ChangeID = old.ChangeID
+		}
 	}
 	c.m[repo][id] = st
 	if len(c.m[repo]) > ciKeep {
@@ -130,6 +146,8 @@ func (s *Service) withGrant(target, repo string) string {
 	return u.String()
 }
 
+var wipAutoPathRe = regexp.MustCompile(`^/jj/v1/repos/(.+)/wip/auto$`)
+
 var wipCIPathRe = regexp.MustCompile(`^/jj/v1/repos/(.+)/wip/([0-9a-f]{40})/(ci|bundle|status)$`)
 
 var ciStates = map[string]bool{"pending": true, "success": true, "failure": true, "error": true}
@@ -168,61 +186,82 @@ func (s *Service) wipCI(w http.ResponseWriter, r *http.Request, repo, id, what s
 // exists nowhere but in the runner's checkout: a workflow sees a push to it.
 func ciRef(dir, id string) string {
 	name := id[:12]
-	if out, err := plainGit(dir, "cat-file", "commit", id); err == nil {
-		head, _, _ := bytes.Cut(out, []byte("\n\n"))
-		for _, line := range strings.Split(string(head), "\n") {
-			if v, ok := strings.CutPrefix(line, "change-id "); ok && len(v) >= 12 {
-				name = v[:12]
-			}
-		}
+	if v := changeIDOf(dir, id); len(v) >= 12 {
+		name = v[:12]
 	}
 	return "refs/heads/wip/" + name
+}
+
+// changeIDOf reads the change ID jj wrote into a commit's header, in the
+// letters jj shows it in; "" for a commit without one.
+func changeIDOf(dir, id string) string {
+	out, err := plainGit(dir, "cat-file", "commit", id)
+	if err != nil {
+		return ""
+	}
+	head, _, _ := bytes.Cut(out, []byte("\n\n"))
+	for _, line := range strings.Split(string(head), "\n") {
+		if v, ok := strings.CutPrefix(line, "change-id "); ok {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
 }
 
 // ciRun answers POST …/wip/<commit>/ci: ask the runner to run the commit.
 func (s *Service) ciRun(w http.ResponseWriter, r *http.Request, repo, id string) {
 	auth := r.Header.Get("Authorization")
 	user := s.whoami(strings.TrimPrefix(strings.TrimPrefix(auth, "Bearer "), "token "))
-	if st, ok := s.ci.get(repo, id); ok && st.State == "pending" &&
-		time.Since(time.Unix(st.UpdatedAt, 0)) < ciPendingFor {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusConflict)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "a run of this change is already under way", "ci": st})
-		return
+	st, code, msg := s.trigger(r.Context(), repo, id, user)
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(code)
+	switch {
+	case code == http.StatusAccepted:
+		_ = json.NewEncoder(w).Encode(map[string]any{"ci": st})
+	case code == http.StatusConflict:
+		_ = json.NewEncoder(w).Encode(map[string]any{"error": msg, "ci": st})
+	default:
+		_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 	}
+}
+
+// trigger asks the runner to run a commit and notes the run as queued. The
+// status code says how it went: 202 asked, 409 a run of the commit is
+// already under way, 502 the runner could not be asked.
+func (s *Service) trigger(ctx context.Context, repo, id, by string) (ciStatus, int, string) {
+	if st, ok := s.ci.get(repo, id); ok && st.State == "pending" &&
+		s.now().Sub(time.Unix(st.UpdatedAt, 0)) < ciPendingFor {
+		return st, http.StatusConflict, "a run of this change is already under way"
+	}
+	dir := s.mirror(repo)
 	body, _ := json.Marshal(map[string]string{
-		"repo": repo, "ref": ciRef(s.mirror(repo), id), "sha": id, "source": "jj",
+		"repo": repo, "ref": ciRef(dir, id), "sha": id, "source": "jj",
 	})
-	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.runner+"/trigger", bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.runner+"/trigger", bytes.NewReader(body))
 	if err != nil {
-		http.Error(w, `{"error":"the runner address is not usable"}`, http.StatusBadGateway)
-		return
+		return ciStatus{}, http.StatusBadGateway, "the runner address is not usable"
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set(TriggerSecretHeader, s.runnerSecret)
 	resp, err := s.client.Do(req)
 	if err != nil {
 		log.Printf("ci: trigger %s %s: %v", repo, id[:8], err)
-		http.Error(w, `{"error":"the runner could not be reached"}`, http.StatusBadGateway)
-		return
+		return ciStatus{}, http.StatusBadGateway, "the runner could not be reached"
 	}
 	defer resp.Body.Close() //nolint:errcheck
 	if resp.StatusCode >= 300 {
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 512))
 		log.Printf("ci: trigger %s %s: runner said %d: %s", repo, id[:8], resp.StatusCode, bytes.TrimSpace(msg))
-		http.Error(w, `{"error":"the runner refused the run"}`, http.StatusBadGateway)
-		return
+		return ciStatus{}, http.StatusBadGateway, "the runner refused the run"
 	}
-	st := ciStatus{State: "pending", Description: "queued", UpdatedAt: time.Now().Unix(), By: user}
+	st := ciStatus{State: "pending", Description: "queued", UpdatedAt: s.now().Unix(), By: by, ChangeID: changeIDOf(dir, id)}
 	// The runner may already have reported: do not put "queued" over it.
 	if cur, ok := s.ci.get(repo, id); !ok || cur.State != "pending" || cur.Description == "" ||
-		time.Since(time.Unix(cur.UpdatedAt, 0)) >= ciPendingFor {
+		s.now().Sub(time.Unix(cur.UpdatedAt, 0)) >= ciPendingFor {
 		s.ci.put(repo, id, st)
 	}
 	st, _ = s.ci.get(repo, id)
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusAccepted)
-	_ = json.NewEncoder(w).Encode(map[string]any{"ci": st})
+	return st, http.StatusAccepted, ""
 }
 
 // ciBundle answers GET …/wip/<commit>/bundle with a Git bundle that holds
@@ -270,6 +309,7 @@ func (s *Service) ciReport(w http.ResponseWriter, r *http.Request, repo, id stri
 		State       string `json:"state"`
 		Description string `json:"description"`
 		TargetURL   string `json:"target_url"`
+		PreviewURL  string `json:"preview_url"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10)).Decode(&in); err != nil || !ciStates[in.State] {
 		http.Error(w, `{"error":"state must be pending, success, failure or error"}`, http.StatusBadRequest)
@@ -278,11 +318,15 @@ func (s *Service) ciReport(w http.ResponseWriter, r *http.Request, repo, id stri
 	if u := in.TargetURL; u != "" && !strings.HasPrefix(u, "https://") && !strings.HasPrefix(u, "http://") {
 		in.TargetURL = ""
 	}
+	if _, ok := previewRun(in.PreviewURL); !ok {
+		in.PreviewURL = ""
+	}
 	if len(in.Description) > 200 {
 		in.Description = in.Description[:200]
 	}
 	s.ci.put(repo, id, ciStatus{
-		State: in.State, Description: in.Description, TargetURL: in.TargetURL, UpdatedAt: time.Now().Unix(),
+		State: in.State, Description: in.Description, TargetURL: in.TargetURL, UpdatedAt: s.now().Unix(),
+		Preview: in.PreviewURL, ChangeID: changeIDOf(s.mirror(repo), id),
 	})
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusCreated)

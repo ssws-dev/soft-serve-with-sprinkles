@@ -306,6 +306,28 @@ export async function runWipCI(repo: string, id: string): Promise<string> {
   return 'This change cannot be run right now.'
 }
 
+// setWipAuto switches running a repository's changes by themselves on or
+// off. It answers '' when that was done, and otherwise what to say.
+export async function setWipAuto(repo: string, on: boolean): Promise<string> {
+  const headers: Record<string, string> = {
+    Accept: 'application/json',
+    'Content-Type': 'application/json',
+  }
+  const token = getToken()
+  if (token) headers.Authorization = `token ${token}`
+  const path = repo.split('/').map(encodeURIComponent).join('/')
+  try {
+    const res = await fetch(`/jj/v1/repos/${path}/wip/auto`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ on }),
+    })
+    return res.ok ? '' : 'That could not be changed right now.'
+  } catch {
+    return 'The server could not be reached.'
+  }
+}
+
 // useWipDiff reads one change in progress with its diff. It answers null
 // when the companion has no diff for it: the change is a few seconds old and
 // not copied over yet, or it is conflicted.

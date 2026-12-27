@@ -166,6 +166,11 @@ func main() {
 		Artifacts:   *artifacts,
 		Allowlist:   allowlist,
 	}, exec, reporter, logger)
+	if sr, ok := reporter.(*runner.StatusReporter); ok {
+		// A run that uploaded a preview says so when it reports a change in
+		// progress.
+		sr.HasPreview = run.HasPreview
+	}
 
 	switch {
 	case *runsPublic:

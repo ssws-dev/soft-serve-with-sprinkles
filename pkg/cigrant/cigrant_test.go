@@ -121,3 +121,23 @@ func TestAddToURL(t *testing.T) {
 		}
 	}
 }
+
+// A preview grant names something no repository and no work-in-progress
+// scope can be called, so neither kind of grant opens a preview.
+func TestPreviewScopeIsItsOwnName(t *testing.T) {
+	run := "team__site/20261227-000000-aaaaaaaa-0001"
+	scope := PreviewScope(run)
+	if scope == run || !strings.Contains(scope, "#") || scope == WipScope(run) {
+		t.Fatalf("scope %q", scope)
+	}
+	now := time.Unix(1_700_000_000, 0)
+	g := Mint("s", scope, now.Add(time.Hour))
+	for _, other := range []string{run, WipScope(run), PreviewScope(run + "x"), "team/site"} {
+		if _, ok := Verify("s", other, g, now); ok {
+			t.Errorf("a preview grant verifies for %q", other)
+		}
+	}
+	if _, ok := Verify("s", scope, g, now); !ok {
+		t.Error("a preview grant does not verify for its own scope")
+	}
+}

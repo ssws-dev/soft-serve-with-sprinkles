@@ -28,6 +28,10 @@ type StatusReporter struct {
 	PublicURL string
 	Client    *http.Client
 	Logger    *slog.Logger
+	// HasPreview, when set, says whether a run uploaded a preview. The
+	// report of a change in progress then names where it is served, for the
+	// jj companion to hand out with a grant.
+	HasPreview func(runID string) bool
 }
 
 // Report implements Reporter.
@@ -58,6 +62,10 @@ func (s *StatusReporter) Report(ctx context.Context, job Job, runID, state, desc
 		// companion, reached through the forge, keeps this one.
 		url = fmt.Sprintf("%s/jj/v1/repos/%s/wip/%s/status",
 			strings.TrimRight(s.APIURL, "/"), job.Repo, job.SHA)
+		if s.PublicURL != "" && s.HasPreview != nil && state != "pending" && s.HasPreview(runID) {
+			payload["preview_url"] = strings.TrimRight(s.PublicURL, "/") + "/preview/" + runID
+			body, _ = json.Marshal(payload)
+		}
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {

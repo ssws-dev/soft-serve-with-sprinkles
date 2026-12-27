@@ -30,6 +30,7 @@ const TriggerSecretHeader = "X-Runner-Secret"
 //	GET  /runs             recent runs (HTML)
 //	GET  /runs/{repo}/{run} one run's log (HTML; ?raw=1 for text/plain)
 //	GET  /runs/{repo}/{run}/artifacts/{name} one uploaded artifact (download)
+//	GET  /preview/{repo}/{run}/{grant}/…     the run's "preview" artifact, served as a site (preview.go)
 //	GET  /healthz
 //
 // The /runs pages show a run only to a visitor who may read its repository
@@ -55,6 +56,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /runs/{repo}/{run}", s.handleRunLog)
 	mux.HandleFunc("GET /runs/{repo}/{run}/artifacts", s.handleArtifactList)
 	mux.HandleFunc("GET /runs/{repo}/{run}/artifacts/{name}", s.handleArtifact)
+	mux.HandleFunc("GET /preview/{repo}/{run}/{grant}", s.handlePreviewRoot)
+	mux.HandleFunc("GET /preview/{repo}/{run}/{grant}/{path...}", s.handlePreview)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
 		io.WriteString(w, "ok\n") //nolint:errcheck
