@@ -56,6 +56,22 @@ builds:
     goos: [linux]
     goarch: [amd64, arm64]
 
+  # The optional Jujutsu companion (docs/jj.md). It runs beside the forge
+  # and shells out to git and to jj-server's own jj build, neither of which
+  # is in the archive.
+  - id: sprinkle-jj
+    main: ./cmd/sprinkle-jj
+    binary: sprinkle-jj
+    env:
+      - CGO_ENABLED=0
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w
+    mod_timestamp: "{{ .CommitTimestamp }}"
+    goos: [linux]
+    goarch: [amd64, arm64]
+
 archives:
   - id: soft
     ids: [soft]
@@ -79,6 +95,21 @@ archives:
     files:
       - LICENSE
       - ci.md
+
+  - id: sprinkle-jj
+    ids: [sprinkle-jj]
+    name_template: "sprinkle-jj_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats: [tar.gz]
+    files:
+      - LICENSE
+      - docs/jj.md
+      - scripts/jj/sprinkle-jj.service
+      - scripts/jj/jj-server.service
+      - scripts/jj/jj-forge-clone
+      # The wire types are generated from jj-server's Apache-2.0 protos.
+      - src: cmd/sprinkle-jj/internal/pb/proto/LICENSE.jj-server
+        dst: .
+        strip_parent: true
 
 checksum:
   name_template: "checksums.txt"

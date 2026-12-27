@@ -101,14 +101,16 @@ A change with a conflict, or a signed commit, is not copied to Git at all.
 
 ### Running it
 
-You need three programs: `sprinkle-jj` from this repository, and
-`jj-server` and its `jj` client built from
-[jj-vcs/jj-server](https://github.com/jj-vcs/jj-server). The stock `jj`
-does not have the `jj server` commands yet.
+You need three programs: `sprinkle-jj`, and `jj-server` and its `jj` client
+built from [jj-vcs/jj-server](https://github.com/jj-vcs/jj-server). The
+stock `jj` does not have the `jj server` commands yet.
+
+`sprinkle-jj` for Linux is in each release as
+`sprinkle-jj_<version>_linux_<arch>.tar.gz`, next to the systemd units from
+`scripts/jj/`. Or build it: `go build ./cmd/sprinkle-jj`. It also needs
+`git` on its path.
 
 ```sh
-go build ./cmd/sprinkle-jj
-
 jj-server --host 127.0.0.1 --port 28080 --store-type sqlite \
   --sqlite-path /var/lib/sprinkle-jj/server/meta.db \
   --blob-path /var/lib/sprinkle-jj/server/blobs \
